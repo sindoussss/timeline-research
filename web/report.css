@@ -1,0 +1,20 @@
+/* Web copy of an evidence report: an APA-style page that reads like a paper. */
+:root { --ink: #111111; --muted: #555555; --line: #dddddd; --bg: #f4f3f1; --paper: #ffffff; color-scheme: light; }
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #ecebe8; --muted: #a8a6a1; --line: #333333; --bg: #0e0e0e; --paper: #161616; color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/2 "Times New Roman", Times, serif; }
+.paper { max-width: 760px; margin: 32px auto; padding: 64px 72px; background: var(--paper); border: 1px solid var(--line); }
+h1 { font-size: 22px; line-height: 1.4; text-align: center; margin: 0 0 8px; }
+h2 { font-size: 18px; text-align: center; margin: 32px 0 8px; }
+p { margin: 0; text-indent: 0.5in; overflow-wrap: anywhere; }
+.byline, .status, .note { text-indent: 0; font-size: 15px; line-height: 1.6; color: var(--muted); text-align: center; }
+.status { color: var(--ink); margin: 12px 0; }
+p > a { display: block; text-align: center; text-indent: 0; margin-bottom: 16px; color: var(--ink); }
+.ref { text-indent: -0.5in; padding-left: 0.5in; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; margin-top: 8px; }
+th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+th { width: 30%; }
+@media (max-width: 640px) { .paper { margin: 0; padding: 32px 16px; border: 0; } p { text-indent: 1.5em; } .ref { text-indent: -1.5em; padding-left: 1.5em; } }
+@media print { body { background: #fff; } .paper { border: 0; margin: 0; padding: 0; } }

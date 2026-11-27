@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>TimeLine · Discovering physics beyond the arrow of time</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+
+  <header class="topbar">
+    <div class="lm lm-s" aria-hidden="true">
+      <div class="lm-float"><div class="lm-cube"><div class="lm-f lm-f1"></div><div class="lm-f lm-f2"></div><div class="lm-f lm-f3"></div><div class="lm-f lm-f4"></div><div class="lm-f lm-f5"></div><div class="lm-f lm-f6"></div><div class="lm-core"></div></div></div>
+    </div>
+    <span class="brand" title="Discovering physics beyond the arrow of time">TimeLine</span>
+    <span class="crumb" aria-hidden="true">/</span>
+    <span class="top-mood" id="top-mood">Connecting</span>
+    <span class="spacer"></span>
+    <div class="chips" aria-label="Laptop status">
+      <span class="chip" id="top-cpu">CPU —</span>
+      <span class="chip" id="top-gpu">GPU —</span>
+      <span class="chip" id="top-power">Power —</span>
+      <span class="chip connection" id="connection-status" role="status" data-status="connecting">Connecting</span>
+    </div>
+    <button class="btn" type="button" id="run-action" aria-describedby="run-reason" disabled>Run cycle now</button>
+    <button class="btn btn-primary" type="button" id="toggle-action" disabled>Pause</button>
+    <button class="icon-btn" type="button" id="theme-toggle" aria-label="Switch between light and dark">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg>
+    </button>
+  </header>
+  <p class="toast" id="action-feedback" role="status" hidden></p>
+
+  <div class="shell">
+    <nav class="rail" aria-label="Main">
+      <button class="nav" type="button" data-page="overview" aria-current="page">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21H3z"></path><path d="M9 21v-6h6v6"></path></svg>Overview</button>
+      <button class="nav" type="button" data-page="journal">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3z"></path><path d="M8 8h6M8 12h6"></path></svg>Journal</button>
+      <button class="nav" type="button" data-page="proposals">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"></circle><circle cx="18" cy="8" r="2.5"></circle><circle cx="9" cy="18" r="2.5"></circle><path d="M8.3 7.2 15.6 7.6M7 8.4l1.4 7.2M16.6 10l-5.8 6.3"></path></svg>Proposals</button>
+      <button class="nav" type="button" data-page="knowledge">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.5"></circle><circle cx="19" cy="5" r="2.5"></circle><circle cx="19" cy="19" r="2.5"></circle><path d="M7.3 11 16.7 6M7.3 13l9.4 5"></path></svg>Knowledge</button>
+      <button class="nav" type="button" data-page="papers">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"></path><path d="M14 3v5h5M9 13h7M9 17h5"></path></svg>Papers</button>
+      <button class="nav" type="button" data-page="checks">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3"></path><path d="M7.5 15h9"></path></svg>Checks</button>
+      <button class="nav" type="button" data-page="learning">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5z"></path><path d="M6 10.5V16c0 1.7 2.7 3 6 3s6-1.3 6-3v-5.5"></path></svg>Learning</button>
+      <button class="nav" type="button" data-page="system">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"></rect><path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"></path></svg>System</button>
+      <div class="rail-next">
+        <span class="label">Next</span>
+        <span class="rail-strong" id="next-relative">—</span>
+        <time id="next-time" hidden></time>
+        <span id="schedule-label" hidden>Next automatic scan</span>
+      </div>
+    </nav>
+
+    <main class="content" id="content" tabindex="-1">
+      <div class="disconnection" id="disconnection" hidden><p id="connection-detail"></p></div>
+
+      <!-- Overview -->
+      <section class="page" id="overview-page" aria-labelledby="focus-title">
+        <div class="hero">
+          <div class="stage" aria-hidden="true">
+            <div class="dotgrid"></div><div class="halo halo-b"></div><div class="halo halo-a"></div>
+            <div class="lm lm-l">
+              <div class="lm-orbit"><div class="lm-ring"><span class="lm-dot lm-dot1"></span><span class="lm-dot lm-dot2"></span><span class="lm-dot lm-dot3"></span></div></div>
+              <div class="lm-float"><div class="lm-cube"><div class="lm-f lm-f1"></div><div class="lm-f lm-f2"></div><div class="lm-f lm-f3"></div><div class="lm-f lm-f4"></div><div class="lm-f lm-f5"></div><div class="lm-f lm-f6"></div><div class="lm-core"></div></div></div>
+            </div>
+          </div>
+          <div class="hero-copy">
+            <span class="label" id="report-status">Research question</span>
+            <h1 id="focus-title">Loading research focus</h1>
+            <p class="lead" id="focus-summary"></p>
+            <div class="now" id="live-activity" data-state="idle" role="status">
+              <span class="now-dot" aria-hidden="true"></span>
+              <span><strong id="live-title">Connecting to the lab</strong> <span class="muted" id="live-detail"></span></span>
+            </div>
+            <ol class="steps" aria-label="Research cycle">
+              <li id="live-step-search">Search papers</li>
+              <li id="live-step-test">Calculate</li>
+              <li id="live-step-verify">Verify</li>
+              <li id="live-step-review">AI review</li>
+            </ol>
+          </div>
+        </div>
+
+        <section class="box health" aria-labelledby="health-heading">
+          <h2 id="health-heading" class="sr-only">Lab health</h2>
+          <ul class="health-list" id="health-list"></ul>
+        </section>
+
+        <section class="box" aria-labelledby="best-heading">
+          <div class="box-head">
+            <h2 id="best-heading">Best ideas so far</h2>
+            <button class="link" type="button" data-go="journal">All ideas</button>
+          </div>
+          <div class="grid-3 tracks">
+            <div class="track-box" aria-labelledby="best-past-heading">
+              <h3 id="best-past-heading"><span class="track-tag" data-track="past">Past</span> Can anything reach the past?</h3>
+              <div id="best-past"></div>
+              <p class="empty" id="best-past-empty">No past-track idea tested yet.</p>
+            </div>
+            <div class="track-box" aria-labelledby="best-future-heading">
+              <h3 id="best-future-heading"><span class="track-tag" data-track="future">Future</span> How do we build a trip ahead?</h3>
+              <div id="best-future"></div>
+              <p class="empty" id="best-future-empty">No future-track idea tested yet.</p>
+            </div>
+            <div class="track-box" aria-labelledby="best-new-heading">
+              <h3 id="best-new-heading"><span class="track-tag" data-track="new">New physics</span> Can a change to physics survive real measurements?</h3>
+              <div id="best-new"></div>
+              <p class="empty" id="best-new-empty">No new physics idea tested yet.</p>
+            </div>
+          </div>
+          <details class="ladder-help">
+            <summary>What do the 8 steps mean?</summary>
+            <ol class="ladder-steps" id="ladder-steps"></ol>
+            <p class="muted small">The lab checks steps 1 to 5 by itself. Steps 6 to 8 need people and experiments. Only step 8 is a discovery; step 5 means "worth showing a physicist".</p>
+          </details>
+        </section>
+
+        <section class="box ledger" aria-label="Totals">
+          <button class="ledger-row" type="button" data-go="system"><span>Cycles run</span><span class="leader"></span><span class="mono" id="stat-cycles">—</span></button>
+          <button class="ledger-row" type="button" data-go="papers"><span>Papers in library</span><span class="leader"></span><span class="mono" id="stat-papers">—</span></button>
+          <button class="ledger-row" type="button" data-go="checks"><span>Calculations checked</span><span class="leader"></span><span class="mono" id="stat-checks">—</span></button>
+          <button class="ledger-row" type="button" data-go="proposals"><span>Proposals mapped</span><span class="leader"></span><span class="mono" id="ov-proposals">—</span></button>
+          <button class="ledger-row" type="button" data-go="journal"><span>Journal entries</span><span class="leader"></span><span class="mono" id="ov-journal">—</span></button>
+          <button class="ledger-row" type="button" data-go="learning"><span>Teacher agreement</span><span class="leader"></span><span class="mono" id="ov-teacher">—</span></button>
+        </section>
+
+        <div class="grid-2">
+          <section class="box" aria-labelledby="ov-latest-heading">
+            <div class="box-head">
+              <h2 id="ov-latest-heading">Latest journal entry</h2>
+              <button class="link" type="button" data-go="journal">Open journal</button>
+            </div>
+            <ul class="stack" id="ov-latest"></ul>
+            <p class="empty" id="ov-latest-empty">The first entry appears after about an hour of research.</p>
+          </section>
+          <section class="box" aria-labelledby="ov-worth-heading">
+            <div class="box-head">
+              <h2 id="ov-worth-heading">Worth reading</h2>
+              <button class="link" type="button" data-go="proposals">All proposals</button>
+            </div>
+            <p class="muted small">Papers that claim to get around a known obstacle.</p>
+            <ul class="rows" id="ov-worth"></ul>
+            <p class="empty" id="ov-worth-empty">None yet. Qwen is still classifying papers.</p>
+          </section>
+        </div>
+
+        <section class="box" aria-labelledby="note-heading">
+          <div class="box-head">
+            <h2 id="note-heading">Latest research note</h2>
+            <time class="mono muted small" id="note-time" hidden></time>
+          </div>
+          <p id="lab-note">Loading the research feed…</p>
+          <p class="muted small" id="note-check" hidden></p>
+          <p class="muted small" id="note-citations" hidden></p>
+        </section>
+
+        <section class="box flush" aria-labelledby="activity-heading">
+          <div class="box-head pad">
+            <h2 id="activity-heading">What the lab did</h2>
+            <a class="link" href="/research-memory.md" target="_blank" rel="noopener">Notebook archive</a>
+          </div>
+          <ol class="event-list" id="event-list"></ol>
+          <p class="empty pad" id="event-empty">Loading activity…</p>
+        </section>
+      </section>
+
+      <!-- Journal -->
+      <section class="page" id="journal-page" aria-labelledby="journal-heading" hidden>
+        <header class="page-head">
+          <h1 id="journal-heading">Journal</h1>
+          <div class="segmented" role="radiogroup" aria-label="Show ideas for">
+            <button type="button" role="radio" data-track-filter="all" aria-checked="true">All</button>
+            <button type="button" role="radio" data-track-filter="past" aria-checked="false">Past</button>
+            <button type="button" role="radio" data-track-filter="future" aria-checked="false">Future</button>
+            <button type="button" role="radio" data-track-filter="new" aria-checked="false">New physics</button>
+          </div>
+          <p class="lead">A larger Groq model (gpt-oss-120b) writes one entry about every hour from what the lab actually did; Qwen takes over when Groq is unavailable. When it has an idea, it picks a lab calculation that could rule the idea out and can write the idea as a formula; the lab runs the calculation and checks the formula's units and sanity right away. Formulas that pass are offered back to the writer to build on. Ideas stay <strong>unverified</strong>: a calculation can rule an idea out, but only an experiment could confirm one. Also saved as lab-journal.md.</p>
+        </header>
+        <div class="split">
+          <div class="split-main">
+            <ol class="stack" id="journal-list"></ol>
+            <p class="empty box" id="journal-empty">The first entry appears after about an hour of research.</p>
+          </div>
+          <aside class="box split-side" aria-labelledby="ideas-heading">
+            <h2 id="ideas-heading">Ideas so far</h2>
+            <p class="muted small">Each idea, and what the next entry decided about it.</p>
+            <ul class="rows" id="ideas-list"></ul>
+            <p class="empty" id="ideas-empty">No ideas yet.</p>
+          </aside>
+        </div>
+
+        <section class="box" aria-labelledby="reports-heading">
+          <h2 id="reports-heading">Evidence reports</h2>
+          <p class="muted small">A full write-up of an idea in APA 7 format, as a Word document (it also opens in Google Docs) and a web page. Written by the larger Groq model; every reference is checked against Crossref or arXiv first, and the reference list is built from those official records, never by the AI. Ideas at step 4 or higher get one automatically; you can ask for one for any idea on the ladder.</p>
+          <p class="small" id="reports-status" role="status"></p>
+          <ul class="rows" id="reports-list"></ul>
+          <p class="empty" id="reports-empty">No reports yet.</p>
+        </section>
+
+        <section class="box" aria-labelledby="scout-heading">
+          <h2 id="scout-heading">Ideas from the scout</h2>
+          <p class="muted small">About four times a day, a larger cloud model proposes one bold but testable idea, searches earlier papers for it, and hands it to the lab's checks and a separate teacher review. It never grades its own idea.</p>
+          <p class="small" id="scout-status" role="status">Loading…</p>
+          <ol class="stack" id="scout-list"></ol>
+          <p class="empty" id="scout-empty">No scout ideas yet.</p>
+        </section>
+      </section>
+
+      <!-- Proposals -->
+      <section class="page" id="proposals-page" aria-labelledby="proposals-heading" hidden>
+        <header class="page-head">
+          <h1 id="proposals-heading">Proposals</h1>
+          <p class="lead" id="ledger-summary">No papers classified yet.</p>
+        </header>
+        <section class="box flush" aria-labelledby="map-heading">
+          <div class="box-head pad"><h2 id="map-heading">The map</h2></div>
+          <div class="table-scroll">
+            <table class="table">
+              <thead><tr><th scope="col">Approach</th><th scope="col">Papers</th><th scope="col">Main obstacle</th><th scope="col">Claim to get around it</th></tr></thead>
+              <tbody id="ledger-map"></tbody>
+            </table>
+          </div>
+          <p class="empty pad" id="ledger-map-empty">Nothing mapped yet.</p>
+        </section>
+        <section class="box" aria-labelledby="recent-heading">
+          <h2 id="recent-heading">Latest classifications</h2>
+          <p class="muted small">What Qwen decided for each new paper, and what the teacher changed.</p>
+          <ul class="rows" id="ledger-recent"></ul>
+          <p class="empty" id="ledger-recent-empty">No papers classified yet.</p>
+        </section>
+        <div class="grid-2">
+          <section class="box" aria-labelledby="worth-heading">
+            <h2 id="worth-heading">Worth reading</h2>
+            <p class="muted small">Papers that claim to get around their obstacle. Read these first.</p>
+            <ul class="rows" id="ledger-worth"></ul>
+            <p class="empty" id="ledger-worth-empty">None yet.</p>
+          </section>
+          <section class="box" aria-labelledby="queries-heading">
+            <h2 id="queries-heading">What it searches next</h2>
+            <p class="muted small">Every other cycle uses one of these phrases. A phrase that finds nothing new 10 times in a row is retired.</p>
+            <p class="muted small" id="openalex-status"></p>
+            <ul class="rows" id="query-list"></ul>
+          </section>
+        </div>
+      </section>
+
+      <!-- Knowledge -->
+      <section class="page" id="knowledge-page" aria-labelledby="knowledge-heading" hidden>
+        <header class="page-head">
+          <h1 id="knowledge-heading">Knowledge</h1>
+          <p class="lead">How the lab's parts connect, and what it knows so far. The numbers update by themselves. Click a box to open its page.</p>
+        </header>
+        <section class="box flush" aria-labelledby="graph-heading">
+          <div class="box-head pad">
+            <h2 id="graph-heading">How the lab thinks</h2>
+            <span class="muted small" id="graph-legend">Black: AI · White: saved knowledge · Dashed: automatic check · Thick outline: result</span>
+          </div>
+          <div class="graph-scroll"><svg class="graph" id="graph" viewBox="0 0 1968 760" role="group" aria-label="Map of the lab's parts and how information flows between them"></svg></div>
+        </section>
+        <section class="box flush" aria-labelledby="grid-heading">
+          <div class="box-head pad">
+            <h2 id="grid-heading">Every way into the past, and what blocks it</h2>
+          </div>
+          <p class="muted small pad" id="grid-summary"></p>
+          <div class="table-scroll">
+            <table class="table kgrid">
+              <thead><tr id="grid-head"></tr></thead>
+              <tbody id="grid-body"></tbody>
+              <tfoot><tr id="grid-foot"></tr></tfoot>
+            </table>
+          </div>
+          <p class="muted small pad">Each number is how many mapped papers fall in that box; stronger shading means more. "Way around" means a paper claims to avoid that obstacle.</p>
+        </section>
+      </section>
+
+      <!-- Papers -->
+      <section class="page" id="papers-page" aria-labelledby="papers-heading" hidden>
+        <header class="page-head">
+          <h1 id="papers-heading">Papers</h1>
+          <p class="lead">Every source the lab has saved from Crossref, arXiv and OpenAlex.</p>
+        </header>
+        <div class="toolbar">
+          <div class="field">
+            <label for="paper-view">Show</label>
+            <select id="paper-view">
+              <option value="archive">All saved sources</option>
+              <option value="ranked">Latest ranked sources</option>
+            </select>
+          </div>
+          <div class="field grow">
+            <label for="paper-filter">Filter</label>
+            <input type="search" id="paper-filter" placeholder="Title, source or abstract" maxlength="160" autocomplete="off">
+          </div>
+        </div>
+        <p class="muted small" id="paper-count" role="status"></p>
+        <ol class="stack" id="paper-list"></ol>
+        <p class="empty" id="paper-empty">Loading saved sources…</p>
+        <div class="pager" id="paper-pages" hidden>
+          <button class="btn" id="papers-previous" type="button">Previous</button>
+          <button class="btn" id="papers-next" type="button">Next</button>
+        </div>
+      </section>
+
+      <!-- Checks -->
+      <section class="page" id="checks-page" aria-labelledby="checks-heading" hidden>
+        <header class="page-head">
+          <h1 id="checks-heading">Checks</h1>
+          <p class="lead">Every calculation the lab ran in its sandbox, checked against a separate reference.</p>
+        </header>
+        <section class="box" aria-labelledby="report-heading">
+          <h2 id="report-heading">Research outcome</h2>
+          <p id="report-finding">Loading the current assessment…</p>
+          <p class="muted small" id="report-outcome"></p>
+        </section>
+        <section class="box" aria-labelledby="tool-heading">
+          <h2 id="tool-heading">Run a calculation</h2>
+          <p class="muted small">Runs while automatic research is waiting or paused. Results are saved below.</p>
+          <div class="tool-workspace">
+            <form class="form" id="tool-form">
+              <label for="tool-select">Calculation</label>
+              <select id="tool-select" aria-describedby="tool-description" disabled><option value="">Loading available tools…</option></select>
+              <p class="muted small" id="tool-description"></p>
+              <div class="tool-fields" id="tool-fields"></div>
+              <button class="btn btn-primary" id="tool-action" type="submit" disabled>Run check</button>
+            </form>
+            <section class="result" aria-labelledby="tool-result-heading">
+              <div class="box-head">
+                <h3 id="tool-result-heading">Result</h3>
+                <span class="check-status" id="tool-result-status" hidden></span>
+              </div>
+              <div class="tool-output" role="status">
+                <p id="tool-feedback">Run a check to see the result here.</p>
+                <p id="tool-result-detail" hidden></p>
+              </div>
+              <a class="link" id="tool-reference" target="_blank" rel="noopener noreferrer" hidden>Calculation reference</a>
+              <button class="link" id="tool-history" type="button" hidden>Show in the log</button>
+            </section>
+          </div>
+        </section>
+        <section class="box flush" aria-labelledby="log-heading">
+          <div class="box-head pad"><h2 id="log-heading">Calculation log</h2></div>
+          <ul class="check-list" id="test-list"></ul>
+          <p class="empty pad" id="test-empty">Loading sandbox results…</p>
+          <div class="pad"><button class="btn" id="checks-more" type="button" hidden>Load earlier checks</button></div>
+          <p class="figure-feedback pad" id="checks-feedback" role="status" hidden></p>
+        </section>
+      </section>
+
+      <!-- Learning -->
+      <section class="page" id="learning-page" aria-labelledby="learning-heading" hidden>
+        <header class="page-head">
+          <h1 id="learning-heading">Learning</h1>
+          <p class="lead">How the AI gets better: Qwen's reviews, the lessons you approve, and a larger teacher model checking its work.</p>
+        </header>
+        <div class="grid-2">
+          <section class="box" aria-labelledby="review-heading">
+            <h2 id="review-heading">Review a saved check</h2>
+            <form class="form" id="review-form">
+              <label for="review-check">Saved check</label>
+              <select id="review-check" aria-describedby="review-check-detail" required disabled><option value="">Loading saved checks…</option></select>
+              <p class="muted small" id="review-check-detail"></p>
+              <label for="review-focus">Focus <span class="tool-unit">(optional)</span></label>
+              <input type="text" id="review-focus" maxlength="160" autocomplete="off" placeholder="e.g. Check the assumptions" disabled>
+              <button class="btn btn-primary" id="review-action" type="submit" aria-describedby="review-availability" disabled>Draft review</button>
+              <p class="muted small" id="review-availability" hidden></p>
+              <p class="learning-feedback" id="review-feedback" role="status"></p>
+            </form>
+            <div class="model-row">
+              <h3 id="review-model">Local model</h3>
+              <span class="check-status" id="review-model-status">Checking</span>
+            </div>
+            <p class="muted small" id="review-model-detail"></p>
+          </section>
+          <section class="box" aria-labelledby="teacher-heading">
+            <h2 id="teacher-heading">Teacher check</h2>
+            <p class="muted small">Every 15 minutes a larger model on Groq checks one map or journal entry. Its corrections become examples for Qwen and are saved to teacher-examples.jsonl.</p>
+            <p id="teacher-status" role="status">Loading…</p>
+            <p class="muted small" id="judge-status" role="status"></p>
+            <p class="muted small" id="training-status" role="status"></p>
+            <ul class="rows" id="teacher-list"></ul>
+          </section>
+        </div>
+        <section class="box" aria-labelledby="auto-heading">
+          <div class="box-head">
+            <h2 id="auto-heading">Automatic learning</h2>
+            <button class="btn" type="button" id="auto-toggle" disabled>Turn off</button>
+          </div>
+          <p id="auto-status" role="status">Loading…</p>
+          <p class="muted small">Like Hermes, the lab learns without asking: good lessons from reviews are approved automatically, and a small lab memory (up to 2,200 characters) keeps ideas the calculations ruled out and the teacher's advice. Every journal entry reads this memory. If the lesson experiment shows lessons make reviews worse, automatic approval pauses by itself.</p>
+        </section>
+        <section class="box" aria-labelledby="memory-heading">
+          <h2 id="memory-heading">Lab memory</h2>
+          <p class="muted small">What the lab remembers on its own. Forget anything that looks wrong.</p>
+          <ul class="rows" id="memory-list"></ul>
+          <p class="empty" id="memory-empty">Nothing remembered yet. Entries appear when an idea is ruled out or the teacher gives advice.</p>
+        </section>
+        <fieldset class="plain" id="learning-history" disabled>
+          <legend class="sr-only">Review and lesson history</legend>
+          <p class="learning-feedback" id="lesson-feedback" role="status"></p>
+          <section class="box" aria-labelledby="review-history-heading">
+            <h2 id="review-history-heading">Review history</h2>
+            <p class="muted small">Lesson experiment: each review randomly includes or leaves out saved lessons, and a rule-based score shows whether lessons help.</p>
+            <p class="small" id="experiment-summary" role="status">No scored reviews yet.</p>
+            <ol class="stack" id="review-list"></ol>
+            <p class="empty" id="review-empty">Loading saved reviews…</p>
+          </section>
+          <section class="box" aria-labelledby="lesson-history-heading">
+            <h2 id="lesson-history-heading">Saved lessons</h2>
+            <p class="muted small">Future reviews use up to two recent active lessons for the same tool. Archiving keeps a lesson but stops its reuse.</p>
+            <ul class="stack" id="lesson-list"></ul>
+            <p class="empty" id="lesson-empty">Loading saved lessons…</p>
+          </section>
+        </fieldset>
+      </section>
+
+      <!-- System -->
+      <section class="page" id="system-page" aria-labelledby="system-heading" hidden>
+        <header class="page-head">
+          <h1 id="system-heading">System</h1>
+          <p class="lead">The worker, your laptop's heat and power, and what keeps research inside safe limits.</p>
+        </header>
+        <div class="grid-2">
+          <section class="box" aria-labelledby="worker-heading">
+            <div class="box-head">
+              <h2 id="worker-heading" tabindex="-1">Research worker</h2>
+              <span class="pill" id="worker-mode" data-mode="unknown">Connecting</span>
+            </div>
+            <p id="worker-phase">Waiting for a worker response.</p>
+            <p class="muted small" id="run-reason" hidden></p>
+          </section>
+          <section class="box" aria-labelledby="resources-heading">
+            <div class="box-head">
+              <h2 id="resources-heading">Heat and power</h2>
+              <span class="pill" id="guard-status" data-tone="unknown">Unknown</span>
+            </div>
+            <dl class="specs">
+              <div><dt>CPU load</dt><dd class="mono" id="cpu-usage">—</dd></div>
+              <div><dt>CPU heat limit</dt><dd class="mono" id="cpu-heat">Unknown</dd></div>
+              <div><dt>GPU temperature</dt><dd class="mono" id="gpu-temperature">Unknown</dd></div>
+              <div><dt>Power</dt><dd id="power-state">Unknown</dd></div>
+              <div><dt>Sleep</dt><dd id="keep-awake">Unknown</dd></div>
+            </dl>
+            <div class="meter" id="cpu-track" aria-hidden="true" hidden><span></span></div>
+            <p class="muted small" id="cpu-limit" hidden></p>
+            <p class="muted small" id="cpu-heat-limits" hidden></p>
+            <p class="muted small" id="gpu-limits" hidden></p>
+            <p class="muted small" id="execution-mode">Checking execution mode</p>
+            <p class="muted small" id="inference-status" hidden></p>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+  <noscript><p class="no-script">Turn on JavaScript to connect to the local research worker.</p></noscript>
+</body>
+</html>

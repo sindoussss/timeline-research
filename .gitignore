@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+
+# Lab data: database, API keys, logs and generated files
+state/
+runtime/
+*.sqlite3
+*.sqlite3-*
+*-key.txt
+*.log
+research-memory.md
+lab-journal.md
+charts/
+
+# Build output
+paper/TimeLine-Technical-Report.html
+
+# Licensed fonts (not redistributable)
+web/fonts/

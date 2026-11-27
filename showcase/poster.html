@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TimeLine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300;0,6..72,400;1,6..72,300&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=block" rel="stylesheet">
+<style>
+  :root { --bg: #0a0a09; --ink: #efece4; --soft: rgba(239,236,228,.66); --faint: rgba(239,236,228,.40);
+          --line: rgba(239,236,228,.16); --amber: #e8b04a;
+          --serif: "Newsreader", Georgia, serif; --sans: "Inter", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, monospace; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { background: var(--bg); color: var(--ink); overflow: hidden; }
+  .poster { position: relative; width: 1200px; height: 1800px; overflow: hidden;
+            background: radial-gradient(90% 60% at 50% 52%, #141412 0%, #0a0a09 70%); }
+  .mono { font: 400 15px/1 var(--mono); letter-spacing: .26em; text-transform: uppercase; color: var(--faint); }
+  .top { position: absolute; left: 80px; right: 80px; top: 72px; display: flex; justify-content: space-between; }
+  h1 { position: absolute; left: 76px; top: 138px; font: 300 200px/.9 var(--serif); letter-spacing: -.02em; }
+  h1 span { display: block; white-space: nowrap; width: max-content; }
+  .tagline { position: absolute; left: 84px; top: 372px; font: 300 italic 44px/1 var(--serif); color: var(--soft); }
+  h1 span { display: block; }
+  h1 em { font-style: italic; text-transform: none; font-size: .5em; letter-spacing: 0; color: var(--soft); vertical-align: middle; margin-right: 22px; }
+  .burst { position: absolute; width: 1500px; height: 1500px; margin: -750px 0 0 -750px; border-radius: 50%; pointer-events: none;
+           background: radial-gradient(circle, rgba(255,226,150,.22) 0%, rgba(240,180,70,.09) 6%, rgba(214,140,40,.04) 18%, rgba(0,0,0,0) 40%); }
+  .burst::after { content: ""; position: absolute; inset: 0; border-radius: 50%;
+           background: repeating-conic-gradient(from 3deg, rgba(255,214,130,.025) 0deg 1deg, rgba(0,0,0,0) 1deg 10deg);
+           -webkit-mask: radial-gradient(circle, #000 0%, rgba(0,0,0,.6) 25%, transparent 60%); mask: radial-gradient(circle, #000 0%, rgba(0,0,0,.6) 25%, transparent 60%); }
+  .rule { position: absolute; left: 80px; right: 80px; height: 1px; background: var(--line); }
+  svg.diagram { position: absolute; overflow: visible; }
+  svg text { font-family: var(--mono); letter-spacing: .2em; }
+  .caption { position: absolute; left: 80px; right: 80px; top: 1388px; font: 300 italic 30px/1.35 var(--serif); color: var(--soft); text-align: center; }
+  .tracks { position: absolute; left: 80px; right: 80px; top: 1480px; display: grid; grid-template-columns: repeat(3, 1fr); }
+  .track { padding: 26px 30px 0 0; }
+  .track + .track { padding-left: 30px; border-left: 1px solid var(--line); }
+  .track .mono { color: var(--ink); }
+  .track p { margin-top: 16px; font: 400 19px/1.5 var(--sans); color: var(--soft); }
+  .foot { position: absolute; left: 80px; right: 80px; bottom: 64px; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+<div class="poster">
+  <div class="top mono"><span>An AI research lab</span><span>Running 24/7 · 2026</span></div>
+  <h1><span id="name">TimeLine</span><span id="word">Research</span></h1>
+  <div class="rule" id="rule"></div>
+  <div class="burst" id="burst"></div>
+
+  <!-- A spacetime diagram: time up, space across, light at 45 degrees. Origin O = (520, 420). -->
+  <svg class="diagram" viewBox="0 0 1040 900" aria-label="Light cone diagram">
+    <defs>
+      <pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <line x1="0" y1="0" x2="0" y2="10" stroke="rgba(239,236,228,.07)" stroke-width="1"/></pattern>
+      <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0 0L10 5L0 10z" fill="rgba(239,236,228,.55)"/></marker>
+      <marker id="amberArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+        <path d="M0 0L10 5L0 10z" fill="#e8b04a"/></marker>
+      <radialGradient id="now"><stop offset="0" stop-color="#fff8e6" stop-opacity="1"/><stop offset=".25" stop-color="#ffd27a" stop-opacity=".8"/><stop offset="1" stop-color="#e8a33a" stop-opacity="0"/></radialGradient>
+      <linearGradient id="futureFill" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#f6c766" stop-opacity=".16"/><stop offset="1" stop-color="#f6c766" stop-opacity=".02"/></linearGradient>
+      <linearGradient id="pastFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6c766" stop-opacity=".10"/><stop offset="1" stop-color="#f6c766" stop-opacity="0"/></linearGradient>
+      <filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="5"/></filter>
+    </defs>
+
+    <!-- Faint grid -->
+    <g stroke="rgba(239,236,228,.05)" stroke-width="1">
+      <path d="M40 20V820M120 20V820M200 20V820M280 20V820M360 20V820M440 20V820M600 20V820M680 20V820M760 20V820M840 20V820M920 20V820M1000 20V820"/>
+      <path d="M40 20H1000M40 100H1000M40 180H1000M40 260H1000M40 340H1000M40 500H1000M40 580H1000M40 660H1000M40 740H1000M40 820H1000"/>
+    </g>
+
+    <!-- Future and past light cones -->
+    <path d="M520 420L120 20H920Z" fill="url(#futureFill)"/>
+    <path d="M520 420L120 820H920Z" fill="url(#pastFill)"/>
+    <path d="M520 420L120 820H920Z" fill="url(#hatch)"/>
+    <path d="M120 20L920 820M920 20L120 820" stroke="#f0a83c" stroke-width="5" opacity=".25" filter="url(#glow)"/>
+    <path d="M120 20L920 820M920 20L120 820" stroke="#f7d58a" stroke-width="1.6"/>
+
+    <!-- Axes -->
+    <path d="M520 850V-6" stroke="rgba(239,236,228,.55)" stroke-width="1" marker-end="url(#arrow)"/>
+    <path d="M10 420H1034" stroke="rgba(239,236,228,.55)" stroke-width="1" marker-end="url(#arrow)"/>
+    <text x="536" y="2" font-size="15" fill="rgba(239,236,228,.45)">TIME</text>
+    <text x="1000" y="448" font-size="15" text-anchor="end" fill="rgba(239,236,228,.45)">SPACE</text>
+    <g stroke="rgba(239,236,228,.4)" stroke-width="1">
+      <path d="M512 100H528M512 180H528M512 260H528M512 340H528M512 500H528M512 580H528M512 660H528M512 740H528"/>
+      <path d="M200 412V428M280 412V428M360 412V428M440 412V428M600 412V428M680 412V428M760 412V428M840 412V428"/>
+    </g>
+
+    <!-- Region names -->
+    <text x="430" y="160" font-size="18" text-anchor="middle" fill="rgba(239,236,228,.85)">FUTURE</text>
+    <text x="430" y="712" font-size="18" text-anchor="middle" fill="rgba(239,236,228,.85)">PAST</text>
+    <text x="150" y="400" font-size="13" fill="rgba(239,236,228,.45)">ELSEWHERE</text>
+    <text x="890" y="400" font-size="13" text-anchor="end" fill="rgba(239,236,228,.45)">ELSEWHERE</text>
+    <text x="905" y="50" font-size="12" text-anchor="end" fill="#f7d58a">LIGHT</text>
+
+    <!-- A ship's worldline at 0.6c: its clock ticks once per 1.25 units of outside time -->
+    <path d="M280 820L760 20" stroke="#f3b44c" stroke-width="5" opacity=".2" filter="url(#glow)"/>
+    <path d="M280 820L760 20" stroke="#fde8b8" stroke-width="2"/>
+    <g fill="#fff3d6">
+      <!-- One tick per ship-year: 1.25 outside years = 125 units up, 75 across. -->
+      <circle cx="595" cy="295" r="3.5"/><circle cx="670" cy="170" r="3.5"/><circle cx="745" cy="45" r="3.5"/>
+      <circle cx="445" cy="545" r="3.5"/><circle cx="370" cy="670" r="3.5"/><circle cx="295" cy="795" r="3.5"/>
+    </g>
+    
+
+    <!-- The question: a loop back to the past -->
+    <path d="M520 420C560 250 800 170 880 300C950 410 900 600 760 640C640 672 560 560 528 432"
+          fill="none" stroke="#e8b04a" stroke-width="2" stroke-dasharray="7 7" marker-end="url(#amberArrow)"/>
+    <text x="905" y="560" font-size="56" fill="#e8b04a" style="font-family:Newsreader, serif; letter-spacing:0">?</text>
+    
+
+    <!-- Now -->
+    <circle cx="520" cy="420" r="34" fill="url(#now)" opacity=".7"/>
+    <circle cx="520" cy="420" r="5" fill="#fff"/>
+    <text x="486" y="398" font-size="14" text-anchor="end" fill="rgba(239,236,228,.9)">NOW</text>
+
+    <!-- Legend, in the empty "elsewhere" corner -->
+    <path d="M50 482H90" stroke="#fde8b8" stroke-width="2"/><circle cx="70" cy="482" r="3.5" fill="#fff3d6"/>
+    <text x="104" y="487" font-size="13" fill="rgba(239,236,228,.85)">SHIP AT 0.6c</text>
+    <text x="104" y="507" font-size="11" fill="rgba(239,236,228,.45)">1 TICK = 1 SHIP YEAR</text>
+    <text x="104" y="524" font-size="11" fill="rgba(239,236,228,.45)">= 1.25 YEARS OUTSIDE</text>
+    <path d="M50 556H90" stroke="#e8b04a" stroke-width="2" stroke-dasharray="7 7"/>
+    <text x="104" y="561" font-size="13" fill="#e8b04a">LOOP TO THE PAST</text>
+    <text x="104" y="581" font-size="11" fill="rgba(232,176,74,.7)">NONE HAS PASSED A CHECK</text>
+  </svg>
+
+  <p class="caption">Every idea is a path through spacetime. The lab checks whether physics allows it.</p>
+
+  <div class="tracks">
+    <div class="track"><div class="mono">I · Past</div><p>Can a signal reach its own past? Wormholes, warp bubbles and time loops.</p></div>
+    <div class="track"><div class="mono">II · Future</div><p>Time dilation is proven. How could a person be sent years ahead?</p></div>
+    <div class="track"><div class="mono">III · New physics</div><p>New laws of its own, tested against nine real experiments.</p></div>
+  </div>
+
+  <div class="foot mono"><span>An idea every hour</span><span>8-step ladder · no idea called a discovery</span></div>
+</div>
+<script>
+  // Fit the title to the poster width, then place the rule, diagram and light burst below it.
+  document.fonts.ready.then(() => {
+    const h1 = document.querySelector("h1"), name = document.getElementById("name"), word = document.getElementById("word");
+    const widest = Math.max(name.offsetWidth, word.offsetWidth);
+    h1.style.fontSize = `${200 * 1048 / widest * 0.82}px`;
+    const [a, b] = [name, word].sort((x, y) => x.offsetWidth - y.offsetWidth);   // Even out the narrower line.
+    const gap = (b.offsetWidth - a.offsetWidth) / (a.textContent.length - 1);
+    a.style.letterSpacing = `calc(-.02em + ${gap}px)`; a.style.marginRight = `-${gap}px`;
+    const ruleTop = h1.offsetTop + h1.offsetHeight + 26;
+    document.getElementById("rule").style.top = `${ruleTop}px`;
+    const top = ruleTop + 34, scale = (1380 - top) / 900, svg = document.querySelector("svg.diagram");
+    const width = 1040 * scale, left = 600 - width / 2;
+    Object.assign(svg.style, { top: `${top}px`, left: `${left}px`, width: `${width}px`, height: `${900 * scale}px` });
+    Object.assign(document.getElementById("burst").style, { left: `${left + 520 * scale}px`, top: `${top + 420 * scale}px` });
+  });
+</script>
+</body>
+</html>

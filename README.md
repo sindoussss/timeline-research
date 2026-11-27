@@ -1,0 +1,215 @@
+# TimeLine Research
+
+*Discovering physics beyond the arrow of time.*
+
+TimeLine is a self-checking AI research laboratory that runs on one laptop, around the clock. It reads the physics literature, writes one research idea every hour about travel to the past, travel to the future, or new physics, and turns every idea into a calculation that can rule it out. New laws must survive real measurements. Nothing is ever called a discovery.
+
+**Technical report:** [TimeLine: A Self-Checking AI Laboratory for the Physics of Time Travel](paper/TimeLine-Technical-Report.pdf) (30 pages: architecture, UML diagrams, algorithms, tests, results and the problems we found).
+
+<p align="center"><img src="showcase/timeline-poster.png" alt="TimeLine Research poster" width="460"></p>
+
+## At a glance
+
+- **Three research tracks**, taken in turn: the past (wormholes, warp bubbles, time loops), the future (rockets, light sails, black-hole orbits), and new physics.
+- **Every idea is tested.** Formulas are checked for units in a sandbox. Each idea runs one calculator, and the calculators are order-of-magnitude estimates from published arguments.
+- **New physics against real data.** A proposed change to the clock law is bounded by six clock experiments, from lithium ions at 0.338c to muons at γ = 29.33 and the star S2. A proposed change to the Casimir law is bounded by three force experiments.
+- **Check and fix.** Mechanical mistakes (units, symbols, inputs, the wrong check) are caught and sent back to the writer before an idea is saved.
+- **An eight-step evidence ladder.** Steps 1 to 5 are automatic, with a teacher model, a prior-work search and an independent judge. Steps 6 to 8 need people and experiments.
+- **Safe to leave running.** It works only on AC power, pauses for CPU load, CPU heat and GPU temperature, and runs calculations in an isolated process with network access blocked.
+
+## Quick start
+
+Requirements: Windows 10 or 11, Python 3.14 and the packages in `requirements.txt`. The local Qwen3 4B model needs an NVIDIA GPU with at least 3.5 GB free; without it, the lab still searches, calculates and uses the cloud models.
+
+```
+pip install -r requirements.txt
+python -B lab.py --data-dir state
+```
+
+Then open http://127.0.0.1:8765. To turn on the cloud writer and teacher (gpt-oss-120b on Groq) and the judge (Gemini), put `groq-key.txt` and `gemini-key.txt` in the data folder. Both files are ignored by git. Run the tests with `python -m unittest discover -p "test_*.py"`.
+
+## How it works
+
+Open [the local dashboard](http://127.0.0.1:8765/) to browse the research notebook, search physics papers, and run calculations. On Windows, double-click `start-lab.cmd` to start the lab and open the dashboard. The site listens only on the loopback interface. Searches send physics keywords to Crossref, arXiv and OpenAlex, and the research database stays on the machine.
+
+## Research and controls
+
+Automatic research starts the next eligible scan while the laptop is awake, plugged in, and within its limits. Searches continue during the short break between model reviews. A search that returns no live records backs off for one minute before trying again. Use **Run cycle now** to queue a scan or **Pause** to suspend automatic research. Closing the browser leaves the worker available. A paused state and a thermal hold survive restart. A Windows scheduled task can start the worker after sign-in.
+
+The worker selects a research topic, deduplicates and ranks papers, and pairs a prediction with a bounded case or control. A restricted subprocess runs the SymPy or SciPy calculation. A separate reference calculation or known benchmark checks its output. The archive saves predictions, inputs, source records, and failed or passed results in SQLite and Markdown. A passed check is queued for one skeptical Qwen review. The draft suggests an assumption to challenge and a follow-up test. Approved lessons from Learning can inform future reviews. [arXiv API manual](https://info.arxiv.org/help/api/user-manual.html) · [OpenAlex authentication](https://help.openalex.org/api/authentication/) · [SymPy documentation](https://docs.sympy.org/latest/)
+
+**Tools** runs checks with your own inputs, including while the automatic worker is paused. There are five SymPy checks and two SciPy checks. SciPy finds the speed needed for a target clock lag and integrates one elliptical orbit to estimate a satellite clock’s elapsed-time difference. Manual results go into the notebook without advancing the automatic schedule. [SciPy root finding](https://docs.scipy.org/doc/scipy/reference/optimize.html) · [SciPy orbit integration solver](https://docs.scipy.org/doc/scipy/reference/generated/scipy.integrate.solve_ivp.html)
+
+The local installation already includes the calculator dependencies. For a portable copy without those files, run `python -m pip install --target lab-deps --only-binary=:all: sympy==1.14.0 mpmath==1.3.0` from the lab directory.
+
+**Sources** opens the searchable archive, with an option to view the latest ranked results. The ranked view gives matching titles one slot. All source records remain available in the archive. In **Sandbox checks**, figures appear inline as you scroll. Matplotlib runs on the CPU with a 15-second timeout and caches the PNG locally. Use **Load earlier checks** to browse older results and their figures. [Matplotlib’s noninteractive backends](https://matplotlib.org/stable/users/explain/figure/backends.html)
+
+## Laptop resource limits
+
+Research searches, calculations, and figures use the CPU. Automatic and on-demand Qwen reviews use the NVIDIA GPU. Start conditions include AC power, CPU load below 45%, GPU temperature below 90 °C, and at least 3.5 GB of available GPU memory. The lab polls GPU temperature during a review and checks again before saving it. A reading of 90 °C or above stops inference and starts a one-hour hold on research and new calculations. When the hour ends, work waits for a fresh reading below 75 °C. Missing readings suspend automatic research and GPU reviews. The dashboard stays available throughout the hold. Each review runs in a separate process with a 128-token limit, a 52-second generation deadline, and a two-minute break afterward. The local llama.cpp Vulkan runner reuses the downloaded `qwen3:4b-instruct` model and releases GPU memory when it exits. [Qwen3 4B Instruct](https://ollama.com/library/qwen3:4b-instruct) · [llama.cpp](https://github.com/ggml-org/llama.cpp)
+
+## Learning from reviews
+
+Choose a saved calculation that passed, then request a Qwen review. It drafts a reusable lesson and compares two excerpts if the check has papers from different years. The review links the sources it used. When a saved calculation has supported inputs, Qwen can select a different, predefined sandbox case. **Run suggested check** executes that case, checks it against its numerical reference, and saves the outcome in **Sandbox checks**. Edit and approve a lesson to include it in future reviews of that tool. Archive it to stop reusing it while preserving the record. [Hermes persistent memory](https://hermes-agent.nousresearch.com/docs/user-guide/features/memory) · [Hermes skills](https://hermes-agent.nousresearch.com/docs/user-guide/features/skills)
+
+**Lesson experiment.** Each review of a tool that has saved lessons randomly includes or leaves out those lessons, 50/50. Every review gets a rule-based score with no extra model call: whether the note cites the check's numbers or papers, whether the lesson is new, whether Qwen picked a runnable follow-up, and whether that follow-up passed. **Review history** compares the average score of the two groups. After about 10 reviews in each group, it shows whether lessons help. Approving a lesson that nearly repeats an active lesson for the same tool is refused.
+
+## Journal and proposal map
+
+The **Journal** tab and `lab-journal.md`, next to `research-memory.md`, are the lab's readable notebook. About once an hour, if something happened, Qwen writes an entry from the lab's own records. Each entry has what it learned, the open question, its plan, the next search phrase, an optional idea, and how that idea could be ruled out. It also gives a verdict on its previous idea. Ideas are always labelled **unverified**. A journal entry is one Qwen run of up to 320 tokens.
+
+In other free GPU slots, Qwen classifies one new time-travel paper at a time using fixed choices: its approach, what it needs, the main known obstacle, and whether it claims to avoid that obstacle. Papers that claim to avoid an obstacle appear under **Worth reading**. They also add a search phrase. Every other cycle searches a phrase from this pool instead of the topic's fixed query. A phrase that finds no new papers in 10 searches is retired.
+
+**Time-travel calculators.** Four sandbox tools test proposals for reaching the past. Each is an order-of-magnitude estimate from a published argument, checked against a separate closed-form reference:
+- **Wormhole vs. the quantum energy limit** (Ford and Roman 1996): can a throat of a given radius stay open? A metre-wide throat fails by about 10¹⁸. Only throats below about half a Planck length pass.
+- **Casimir plates for a wormhole:** the plate gap needed to supply a throat's negative energy density.
+- **Time-loop paradox for one qubit** (Deutsch 1991): whether a consistent classical history or a consistent quantum (Deutsch) history exists.
+- **Warp bubble wall and energy** (Pfenning and Ford 1997): the maximum wall thickness and the negative energy a 100 m bubble needs.
+
+Scheduled cycles include these four topics. When a journal entry contains an idea, Qwen picks one calculator and one input that could rule the idea out. The lab runs it straight away, attaches the result to the entry and shows it to the next entry. A calculation can rule an idea out, but it cannot confirm one.
+
+**Teacher corrections and reviews.** When the teacher disagrees with Qwen's classification of a paper, the map uses the teacher's answer and marks it "corrected by the teacher", keeping Qwen's original for comparison. Automatic Qwen reviews only cover calculations whose tool and inputs have not been reviewed before, so more GPU time goes to the map and the journal.
+
+**The idea ladder.** Every journal idea is placed on a plain-language ladder of 8 steps:
+1. Idea written down
+2. Makes sense (units and numbers)
+3. Survives known limits (a lab calculation did not rule it out). The time-loop paradox check (`ctc_qubit`) does not count on its own. It assumes the loop already exists, and Deutsch's rule always finds a consistent state, so it cannot rule anything out. A past idea also needs a check of how the loop is made.
+4. A bigger AI found no mistake (the teacher says the idea holds)
+5. Might be new (the teacher does not recognise it)
+6. Makes a testable prediction
+7. An expert agrees
+8. Confirmed by experiment
+
+The lab checks steps 1 to 5 automatically. Steps 6 to 8 need people and laboratories, and only step 8 is a discovery. The **Overview** shows the best idea so far and why it stopped. When an idea reaches step 5, the lab notes it once and saves a plain-English summary for a physicist in `worth-showing/` in the data folder. The summary states that it is not a discovery.
+
+**Two research tracks.** The past track asks whether a signal or traveller can reach its own past. The future track starts from what is proven: moving fast or sitting deep in gravity slows a clock. It then asks how to actually send a person years into the future. Four engineering calculators serve the future track, each checked against a separate closed-form reference:
+- **Energy for a trip to the future:** kinetic energy (γ−1)mc² against about one year of world energy use.
+- **Fuel for a relativistic rocket:** Ackeret's relativistic rocket equation for a four-burn round trip.
+- **Laser light sail:** acceleration 2P/(mc), and whether a person could survive it.
+- **Time near a black hole:** circular-orbit time dilation and tidal stretch.
+
+Their verdicts are "within reach" or "beyond today", using stated lines: 1% of a year of world energy, a round-trip mass ratio of 1,000, and 10 g. Scheduled cycles include four future topics and seven future search phrases. The idea scout alternates tracks. The journal covers both. Evidence reports state which question an idea answers.
+
+**Evidence reports.** A full write-up of an idea in APA 7 student-paper format. Each report has a title page, abstract, introduction, method, results, discussion, limitations, conclusion, references and an appendix of the lab's raw records. It is saved as a Word document (`reports/` in the data folder; it also opens in Google Docs) and a web page linked from **Journal → Evidence reports**. The Groq model (gpt-oss-120b) writes it, with Gemini as backup. References cannot be made up: the writer only sees a numbered list of sources and may cite them only as [n]. Every source is first confirmed against Crossref (DOIs) or arXiv. The APA reference list is built from those official records, and any citation number outside the list is removed and counted in the report's note. Ideas that reach step 4 get a report automatically. Any idea on the ladder can get one with **Write an evidence report**. A report states the idea's ladder step and is never called a proof unless step 8 (an experiment) is reached.
+
+**The Knowledge page** shows a live map of how the lab's parts connect, with current numbers, and a live grid of every approach against every obstacle.
+
+**The Gemini judge (optional).** Save a Gemini API key in `gemini-key.txt` in the data folder and restart the lab. Ideas that reach step 3 of the ladder then get an independent second opinion from Gemini (`gemini-3.5-flash-lite` by default; change it in `gemini-model.txt`). Gemini uses Google Search to look for earlier work. Step 4 then needs both the teacher and Gemini to find no mistake. Step 5 needs every reviewer, including the paper search, to call the idea possibly new. Only step-3 ideas are sent to Google, at most one every 10 minutes, so it uses a handful of requests a week. The web sources Gemini found appear under the idea's ladder.
+
+**The idea scout.** About every 6 hours, the larger cloud model (through the same Groq keys) proposes one bold but testable idea. It reads the proposal map, ruled-out ideas and surviving formulas, and gives a formula and, only when one fits, a lab calculator. The lab then searches the saved papers and arXiv for related work, and a second request judges whether the idea is already known. The idea goes through the same formula check and calculator as a journal idea, then a separate teacher review, and lands on the ladder. The scout never grades its own idea. The teacher checks scout ideas before anything else. Scout ideas appear on the **Journal** page with the closest papers found.
+
+**Automatic learning (like Hermes).** Lessons no longer wait for you. A review's lesson is approved automatically when it is grounded in the check, new, and scores at least half the quality points. Each calculation keeps at most 3 active lessons, and the oldest is retired. A separate lab memory of up to 2,200 characters (the size of Hermes's MEMORY.md) collects two things on its own: ideas a calculation or formula check ruled out ("dead ends") and the teacher's advice on journal entries. Near-duplicates are skipped, and the least-used entries are retired to stay within the budget. Every journal entry reads this memory. If the lesson experiment shows lessons lower review scores (10+ reviews per group, 0.1 lower), automatic approval pauses by itself. On the **Learning** page you can turn automatic learning off, which is like Hermes's approval setting, and **Forget** any memory.
+
+**Who writes the journal.** With a Groq key, gpt-oss-120b writes the hourly entry. If the request fails, Qwen writes entries for 30 minutes before Groq is tried again. The teacher check of a Groq-written entry is the same model checking itself, so treat it as weaker; the Gemini judge is the independent check for ideas that reach step 3.
+
+**Staying on and staying healthy.** While research can run (plugged in, not paused, not cooling down), the worker asks Windows not to sleep. The screen can still turn off. When the lab pauses, cools down or runs on battery, it lets the laptop sleep normally. Closing the lid may still put the laptop to sleep, depending on your Windows lid setting. If a GPU job (journal or map) fails twice in a row, it is skipped for 30 minutes so the other jobs keep running. The **Overview** shows a health box with plain warnings, for example no activity for 15 minutes, no journal entry for 3 hours, papers waiting with no map progress for 2 hours, repeated GPU failures, or a resting teacher.
+
+**Teacher check (optional, uses the internet).** To turn it on, save one or more Groq API keys in `groq-key.txt` in the data directory, one per line, then restart the lab. Every 15 minutes a larger Groq model (`openai/gpt-oss-120b` by default) checks one recent proposal-map entry or journal entry. To change the model, put a model ID in `groq-model.txt`. Each check sends that paper's public abstract, or that journal entry and its activity summary, to Groq. If a key hits its rate limit or is rejected, the next key is used. When every key is resting, checks wait until the earliest one is usable again. The teacher's corrected classifications become worked examples in Qwen's map prompt. Its advice on a journal entry goes into the next one. Every check is appended to `teacher-examples.jsonl` as future fine-tuning data. The **Journal** tab shows how often the teacher agrees with Qwen. The teacher can be wrong too, so treat a disagreement as worth a look, not as proof.
+
+**OpenAlex** limits anonymous use to a shared daily budget. When the budget runs out, the lab stops calling OpenAlex until shortly after midnight UTC. To get a separate budget, create a free key at openalex.org and save it as `openalex-key.txt` in the data directory, then restart the lab.
+
+**CPU heat.** Windows reports a CPU *performance limit*, normally 100%. When it stays below 85% for three readings in a row, the CPU is being slowed for heat. Research and reviews then pause for 15 minutes and resume once the limit is back above 95%. This hold survives a restart and works alongside the GPU temperature hold.
+
+**Calculation reuse.** When a scheduled cycle repeats the exact inputs of a check that passed in the last seven days, it reuses the saved result instead of starting the sandbox. The reference check still runs. Editing `experiments.py` invalidates every reused result. The paper search still runs on every cycle.
+
+By default the SQLite database is stored in the adjacent `state` directory. To choose another location, run `python -B lab.py --data-dir PATH`. Launch the worker with the same location each time to keep its papers, test outcomes, and schedule.
+
+The notebook exports the most recent 40 checks to Markdown. It includes source links, related research, numerical outcomes, and symbolic checks when available. The export regenerates from the same SQLite history the worker uses.
+
+## Three tracks and the new-physics check
+
+The journal and the idea scout take three tracks in turn: **past** (can anything reach the past?), **future** (how to build a trip years ahead) and **new physics** (a change to a known law that real measurements have not ruled out: the clock law for the future, or the Casimir negative-energy law for the past). The journal switches track with each hourly entry, and the scout switches with each idea.
+
+**Revise and repeat.** Each journal entry judges the last idea on its own track, not the entry just before it. It sees that idea's formula and the lab's check result. If the check failed for a fixable reason, such as units, a symbol name, an input size or a term that breaks, the entry revises it: the idea and formula this hour are the corrected version. If the check showed the mechanism cannot work, the entry drops it and proposes a new one. The dashboard and the notebook show which entry judged which idea.
+
+A new-physics idea must be the known clock law `tau = t*sqrt(1 - 2*G*M/(r*c**2) - v**2/c**2)` plus one new term with a pure-number strength `k`. The `new_physics` check, in `experiments.py`, runs in the sandbox:
+
+1. **Units.** The formula must give a time, and `k` must be a pure number.
+2. **Known physics at k = 0.** It must reduce exactly to the known law: speed and gravity, speed only, or gravity only.
+3. **Real measurements.** It finds the largest `|k|` that every applicable measurement allows, at 2 sigma and to first order in `k`. The precision figures come from each paper's own abstract:
+   - Botermann et al. (2014), lithium ions at 0.338c, 2.3 ppb
+   - Bailey et al. (1977), muons at γ = 29.33 (0.99942c) in the CERN Muon Storage Ring. The time-dilation factor was confirmed to 2 × 10⁻³ at 95% confidence, entered as 1 × 10⁻³ at 1 sigma. The numbers come from the abstract on NASA ADS, bibcode 1977Natur.268..301B.
+   - Pound & Snider (1965), a 22.6 m tower, 0.76%
+   - Vessot et al. (1980), a rocket maser to 10,000 km, 7 × 10⁻⁵
+   - Delva et al. (2018), Galileo satellites, 2.48 × 10⁻⁵
+   - GRAVITY Collaboration (2018), the star S2 at Sgr A*, ±0.09 statistical and ±0.15 systematic
+4. **Does it still matter?** With `k` at that limit, it checks whether clocks change by at least 1% for a ship at 0.99c, or in an orbit at 3 horizon radii of a 4-million-solar-mass black hole.
+
+**Verdicts:**
+- **ruled out**: it fails a check, or it is too weak to matter.
+- **not testable**: no measurement in the table can see the term.
+- **passes**: it survives every measurement in the table and makes a testable prediction.
+
+A pass is never a discovery. The muons at 0.99942c are faster than the 0.99c ship target, so a speed-only term strong enough to matter at 0.99c is ruled out. A caution is shown only when a target is faster than every measured clock. The gap that remains is strong gravity: no clock has been measured near a black hole's horizon, so a term that grows only there can still pass. Passing ideas still go through the teacher, the prior-work search and the Gemini judge on the idea ladder.
+
+### New physics aimed at the past
+
+New-physics turns alternate between the clock law above (future) and the negative-energy law (past). A wormhole to the past needs negative energy, and the only measured source is the Casimir effect between plates. A past-direction idea must be `rho = -pi**2*hbar*c/(720*a**4)` (energy density between plates `a` metres apart) plus one new term with a pure-number strength `k`, using only `a hbar c G k`. The `new_physics_past` check runs in the sandbox:
+
+1. **Units.** The formula must give an energy density.
+2. **Known physics at k = 0.** It must reduce exactly to the Casimir law.
+3. **Real measurements.** It finds the largest `|k|` the Casimir measurements allow, to first order in `k`, at twice each stated figure. Sphere-plate experiments test the energy per plate area; the parallel-plate one tests the pressure. The figures come from each abstract:
+   - Lamoreaux (1997), torsion pendulum, 0.6 to 6 µm (from the title), agreement at 5%
+   - Mohideen & Roy (1998), sphere and plate, 1% at the smallest gap, 0.1 µm
+   - Bressi et al. (2002), parallel plates, 0.5 to 3 µm, force coefficient at 15%
+4. **Can it open a wormhole?** With `k` at that limit, it scans plate gaps from one atom (0.1 nm) to 1 µm. It finds the smallest zero-tidal throat that the most negative energy density could hold open, and the idea passes only if that throat is 1 m across or less. Known physics gives about 10¹⁵ m.
+
+A pass carries two cautions. The closest gap measured in the table is 0.1 µm, so ideas that only grow at smaller gaps are untested there. The check also tests only the energy supply: shaping that energy into a throat, quantum energy inequalities and stability are separate unsolved problems. Decca et al. (2007) is not included, because its abstract gives no precision figure.
+
+## Check and fix before saving
+
+`precheck.py` runs quick checks on each draft journal idea before it is saved. It looks only for mechanical mistakes:
+- an input outside the calculator's range;
+- a formula with an unknown symbol or wrong units;
+- a new-physics formula that breaks before the measurement test;
+- a time-loop check, which cannot test the idea.
+
+If it finds any, the writer gets its draft and the mistakes back. It has up to two rounds to fix them, and the version with the fewest mistakes is saved. Physics results, such as a throat that cannot stay open, are not mistakes, and the writer is told not to change an input just to pass a limit. The first draft and its mistakes are kept in the entry's context. The activity feed and the notebook say what was fixed. With gpt-oss each fix takes one more Groq call of about 3 s. With Qwen it takes one more GPU run of about 10 s.
+
+On the new-physics track the lab picks each hour's check. If the writer's formula already gives that check's quantity (`tau` for the clock law, `rho` for the Casimir law) but names another check, the lab sets the check itself. The idea is not changed.
+
+**Open puzzles.** `research.OPEN_PUZZLES` gives the journal and the scout real measurements and questions that known physics has not settled. An idea may try to explain one, but it must still agree with every other measurement. Each puzzle's numbers are quoted from its source's abstract:
+- the Hubble tension: Riess et al. 2022 and Planck 2018;
+- the neutron lifetime: a beam method (Yue et al. 2013) and a bottle method (Gonzalez et al. 2021). The 4.4-sigma gap is the lab's own arithmetic from those numbers;
+- the Earth flyby anomaly: Anderson et al. 2008;
+- chronology protection: Hawking 1992.
+
+The Pioneer anomaly is listed as resolved (thermal recoil, Turyshev et al. 2012), so ideas do not build on it.
+
+**More measurements.** Bailey et al. 1977 (muons at γ = 29.33) was added to the clock table from its abstract on NASA ADS. The papers below were not added, because no open abstract gave both the conditions and a precision figure:
+- Chou et al. 2010 (optical clocks) gives no precision figure.
+- Harris et al. 2000 (Casimir) gives 1% at a gap it does not state.
+- Sushkov et al. 2011 gives only a fit quality.
+
+A row can be added once those numbers come from the paper itself.
+
+**Qwen's window.** Qwen writes the journal with a 6,144-token window (12,000-byte prompts), so it sees every rule and memory note. Other Qwen jobs keep 2,048 tokens. A journal run needs about 4.1 GB of free GPU memory and took 27 s of its 52 s limit in a real test.
+
+## Rules and training examples
+
+**Rules.** Memory entries of kind `rule` describe mistakes the journal keeps making, such as wrong symbol names or wormhole sizes already ruled out. They are listed first in every journal prompt and given to the scout. They are never retired automatically. Both writers get prompts of up to 12,000 bytes, so they see all of the memory. When a prompt must be trimmed, rules are kept after other background is cut.
+
+**Training examples.** Nothing is trained. After each journal export and each teacher check, `training.py` rebuilds two chat-format files in `training/` in the data directory. They are ready for a later LoRA fine-tune of Qwen:
+- `qwen-journal.jsonl` holds journal entries that have an idea, that the teacher agreed with, whose idea calculation ran, and whose formula passed the units check. An idea that a calculation ruled out still counts.
+- `qwen-ledger.jsonl` holds paper classifications as the teacher answered them.
+
+`summary.json` counts both and lists why other entries were left out. The Learning page shows the counts. The goal is about 300 examples.
+
+## Evidence required to close the research
+
+The active objective is evidence for a signal reaching its own past. A successful sandbox calculation or a model note leaves that objective open. The previous design describes an independently timed, preregistered test using an unpredictable challenge and a receiver record committed before the challenge is generated. The initial clock tests measure only predictions from relativity.
+
+When a qualified reviewer has accepted two independent experimental reports, place their evidence files in the data directory. Use distinct filenames starting with `evidence-` and compute their SHA-256 digests. Then save `verified-result.json` in the same directory using this shape. The worker checks the file identities and records the reviewer’s decision. Scientific assessment remains the reviewer’s responsibility.
+
+```json
+{
+  "objective": "past_signal",
+  "accepted": true,
+  "reviewer": "Name of reviewer",
+  "finding": "Conclusion supported by the reviewed measurements",
+  "evidence": [
+    {"team": "First independent team", "file": "evidence-original.pdf", "sha256": "64-character SHA-256 digest"},
+    {"team": "Second independent team", "file": "evidence-replication.pdf", "sha256": "64-character SHA-256 digest"}
+  ]
+}
+```
