@@ -213,3 +213,7 @@ When a qualified reviewer has accepted two independent experimental reports, pla
   ]
 }
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE). The optional dashboard fonts are not included and are not covered.
