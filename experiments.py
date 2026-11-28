@@ -333,7 +333,9 @@ _G_EARTH = 9.81
 
 # Time loops that general relativity allows without a wormhole, and what stops each one. These are the routes
 # physicists argue about; each check reports the published obstacle and the lab's own arithmetic.
-_GOTT_BOUND = 1.5e-7        # Planck 2013 (A&A 571, A25): G*mu/c^2 below 1.5e-7 for Nambu-Goto strings.
+# Charnock, Avgoustidis, Copeland and Moss (2016, Phys. Rev. D 93, 123503), from Planck 2015 temperature and
+# polarisation: "Gmu<1.1x10^-7" for ordinary string networks. Planck 2013 (A&A 571, A25) gave 1.5e-7 at 95%.
+_GOTT_BOUND = 1.1e-7
 _THORNE_SPIN = 0.998        # Thorne (1974): accretion spins a black hole up to about a* = 0.998.
 
 

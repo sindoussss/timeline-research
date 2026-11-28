@@ -88,6 +88,9 @@ class DossierFlowTests(unittest.TestCase):
         self.assertNotIn("[7]", page)                            # ... and a number outside the list was removed,
         self.assertNotIn("judge_review]", page)                  # ... as was a label that is not a source number.
         self.assertIn("model opinions and can be wrong", prompts[0])
+        self.assertIn("Never repeat a review's number as fact", prompts[0])
+        self.assertIn('"sweep": {"tool": "black_hole_time"', reviewed[0])     # The reviewer sees the computed rows ...
+        self.assertIn("is not fabricating", reviewed[0])                       # ... and is told they are evidence.
         self.assertIn("The orbit is easy to reach.", page)       # The reviewer's findings are printed as given.
         self.assertIn("data:image/png;base64", page)             # The sweep figure, drawn by code.
         self.assertIn("not a proof or a discovery", page)

@@ -1474,7 +1474,8 @@ function ladderView(position, compact = false) {
       }
     });
     box.append(button, note);
-    const written = list(snapshot?.dossiers?.items).some(item => item.source === position.source && item.ref === position.entry && item.state !== "failed");
+    const written = list(snapshot?.dossiers?.items).some(item => item.source === position.source && item.ref === position.entry
+      && !["failed", "superseded"].includes(item.state));
     const waiting = list(snapshot?.dossiers?.pending).some(([source, ref]) => source === position.source && ref === position.entry);
     const long = create("button", "action", written ? "Dossier written or in progress" : waiting ? "Dossier queued…" : "Write a full evidence dossier");
     long.type = "button";
@@ -1575,8 +1576,8 @@ function renderDossiers() {
     const row = create("li", "");
     row.append(trackTag(trackOf(item)));
     const label = `${item.source === "scout" ? "Scout idea" : "Journal entry"} #${item.ref} · step ${item.level} of 8`;
-    if (item.state === "done") {
-      const link = create("a", "", text(item.title));
+    if (item.state === "done" || item.state === "superseded") {
+      const link = create("a", "", text(item.title) + (item.state === "superseded" ? " (earlier version)" : ""));
       link.href = `/dossiers/${encodeURIComponent(text(item.html))}`;
       link.target = "_blank";
       link.rel = "noopener";

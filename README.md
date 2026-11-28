@@ -240,7 +240,7 @@ Three more calculators cover the time loops that general relativity allows witho
 
 | Check | What it computes | Result |
 |---|---|---|
-| `gott_strings` | The speed two cosmic strings need to make a time loop, γ sin(4πGμ/c²) > 1 (Gott 1991) | At the heaviest tension the microwave background allows (Gμ/c² ≈ 1.5 × 10⁻⁷, Planck 2013) they need γ ≈ 5 × 10⁵. Such a pair has a total momentum faster than light, so it can't be built from ordinary matter (Carroll, Farhi and Guth 1992; Deser, Jackiw and 't Hooft 1992): **ruled out** |
+| `gott_strings` | The speed two cosmic strings need to make a time loop, γ sin(4πGμ/c²) > 1 (Gott 1991) | At the heaviest tension the microwave background allows (Gμ/c² < 1.1 × 10⁻⁷, Charnock et al. 2016 from Planck 2015 data; Planck 2013 gave 1.5 × 10⁻⁷) they need γ ≈ 7 × 10⁵. Gravitational-wave limits are tighter but depend on the assumed loop distribution, which is still debated. Such a pair has a total momentum faster than light, so it can't be built from ordinary matter (Carroll, Farhi and Guth 1992; Deser, Jackiw and 't Hooft 1992): **ruled out** |
 | `kerr_ctc` | Where time loops sit inside a spinning black hole of spin a* (equatorial plane) | Only at negative radius, behind the inner horizon. Mass inflation (Poisson and Israel 1990) and the breakdown of determinism there (Dafermos and Luk 2017) put them **outside known physics** |
 | `time_machine_horizon` | How long one wormhole mouth must travel at a given speed before the time offset reaches the light-crossing time of the gap (Morris, Thorne and Yurtsever 1988) | The machine forms, but the calculated vacuum energy grows without limit just before it does (Kim and Thorne 1991; Hawking 1992). Whether quantum gravity stops it is unknown: **outside known physics** |
 

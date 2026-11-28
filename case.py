@@ -22,9 +22,15 @@ AGAINST = (
     {"id": "no-signalling", "name": "No-signalling theorem",
      "claim": "Entanglement cannot carry information, forwards or backwards in time.",
      "standing": "theorem within standard quantum mechanics",
-     "assumptions": "Linear quantum mechanics with the Born rule, and no postselection on future outcomes.",
+     "assumptions": "Linear quantum mechanics with the Born rule, no postselection on future outcomes, and independent "
+                    "local subsystems whose observables commute at spacelike separation. Breaking linearity "
+                    "(Weinberg-type) or the Born rule allows signalling (Gisin; Polchinski); both are bounded by "
+                    "experiment (nonlinear_qm, born_rule). Delayed-choice erasers and postselected loops show "
+                    "correlations only after a classical record travels forward in time.",
      "checks": ["no_signal_qubit", "pctc_bit"],
-     "sources": ["Ghirardi, Rimini and Weber (1980), doi 10.1007/BF02817189"]},
+     "sources": ["Ghirardi, Rimini and Weber (1980), doi 10.1007/BF02817189",
+                 "Gisin (1990), doi 10.1016/0375-9601(90)90786-N", "Polchinski (1991), doi 10.1103/PhysRevLett.66.397",
+                 "Kim et al. (2000), doi 10.1103/PhysRevLett.84.1", "Hensen et al. (2015), doi 10.1038/nature15759"]},
     {"id": "quantum-inequalities", "name": "Quantum energy inequalities",
      "claim": "Negative energy is limited in size and duration, so a wormhole throat can only stay open if it is "
               "far smaller than a proton: below about 1e-31 m, a few thousand Planck lengths, for short sampling.",
@@ -67,9 +73,17 @@ AGAINST = (
     {"id": "krw", "name": "Kay–Radzikowski–Wald theorem",
      "claim": "On the boundary where a time machine would switch on, the energy of quantum fields cannot be defined.",
      "standing": "theorem in quantum field theory on curved spacetime",
-     "assumptions": "Quantum fields on a fixed classical spacetime; says nothing about quantum gravity.",
+     "assumptions": "A free (linear) field on a fixed, smooth classical spacetime with no back-reaction; a "
+                    "compactly generated Cauchy horizon, so the time machine is built in a finite region; a state "
+                    "that is Hadamard where physics is still deterministic. Under these, no state stays Hadamard at "
+                    "the horizon's base points, where the horizon's light rays pile up, so the energy of the field "
+                    "cannot be defined there. It shows that fixed-background quantum field theory fails at a time "
+                    "machine, not what quantum gravity does; horizons that are not compactly generated are outside it.",
      "checks": ["time_machine_horizon"],
-     "sources": ["Kay, Radzikowski and Wald (1997), doi 10.1007/s002200050042"]},
+     "sources": ["Kay, Radzikowski and Wald (1997), doi 10.1007/s002200050042",
+                 "Kay (1992), doi 10.1142/S0129055X92000194", "Radzikowski (1996), doi 10.1007/BF02100096",
+                 "Krasnikov (1996), doi 10.1103/PhysRevD.54.7322",
+                 "Cramer and Kay (1998, two-dimensional Misner space), doi 10.1103/PhysRevD.57.1052"]},
     {"id": "gott", "name": "No buildable Gott time machine",
      "claim": "Two cosmic strings fast enough to form a time loop have a total momentum faster than light, so "
               "they cannot be made from ordinary matter.",
@@ -82,9 +96,19 @@ AGAINST = (
      "claim": "The time loops inside a spinning black hole lie beyond its inner horizon, which real infalling "
               "radiation turns singular.",
      "standing": "strong evidence in classical general relativity (mass inflation); determinism breaks down there",
-     "assumptions": "Classical general relativity with realistic perturbations near the inner horizon.",
+     "assumptions": "Classical general relativity; a subextremal black hole whose exterior settles to Kerr at an "
+                    "inverse-polynomial rate (Price's law, which assumes no cosmological constant); vacuum or simple "
+                    "matter. Under these, the metric stays continuous across part of the Cauchy horizon (Dafermos and "
+                    "Luk) but its derivatives are expected to blow up along a weak null singularity, so evolution "
+                    "cannot be continued into the time-loop region. With a cosmological constant the decay is "
+                    "exponential and strong cosmic censorship is debated (Cardoso et al.); quantum fields diverge at "
+                    "the Cauchy horizon even there (Hollands, Wald and Zahn).",
      "checks": ["kerr_ctc"],
-     "sources": ["Poisson and Israel (1990), doi 10.1103/PhysRevD.41.1796", "Dafermos and Luk (2017), arXiv:1710.01722"]},
+     "sources": ["Poisson and Israel (1990), doi 10.1103/PhysRevD.41.1796",
+                 "Dafermos and Luk (2025), doi 10.4007/annals.2025.202.2.1",
+                 "Carter (1968), doi 10.1103/PhysRev.174.1559", "Ori (1992), doi 10.1103/PhysRevLett.68.2117",
+                 "Cardoso et al. (2018), doi 10.1103/PhysRevLett.120.031103",
+                 "Hollands, Wald and Zahn (2020), doi 10.1088/1361-6382/ab8052"]},
 )
 
 # Evidence that it might be possible in principle, or that the laws do not forbid it outright.

@@ -1782,7 +1782,16 @@ class Lab:
                               "learned": str(later_entry.get("learned", ""))[:400]})
         pick = lambda data, keys: {key: data.get(key) for key in keys if data and data.get(key) is not None}
         context = item.get("context") or {}
+        # The computed numbers for the idea's own case, and every input the calculator used, defaults included
+        # (for example the black-hole mass, which the idea cannot set). Chapters must take their numbers from here.
+        calculated, inputs_used = {}, dict(result.get("inputs") or {})
+        if knob and tool in experiments._TOOLS:
+            inputs_used = {**{key: field["default"] for key, field in experiments._TOOLS[tool][3].items()}, **inputs_used}
+            data = experiments.run_experiment(tool, {knob: inputs_used.get(knob)}).get("data") or {}
+            calculated = {key: value for key, value in data.items()
+                          if isinstance(value, (int, float)) and not isinstance(value, bool)}
         return {
+            "calculated_results": calculated, "calculator_inputs_used": inputs_used,
             "idea": position["idea"], "track": position.get("track") or "past",
             "proposed_by": ("the idea scout (gpt-oss-120b)" if position["source"] == "scout"
                             else f"the journal writer ({context.get('written_by') or 'gpt-oss-120b or Qwen3 4B'})"),

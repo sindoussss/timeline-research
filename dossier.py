@@ -232,10 +232,16 @@ def chapter_prompt(key, evidence, sources, passages, written):
         "- Cite ONLY as [n] with the given numbers; a passage is cited by its source number. Never put anything "
         "else in square brackets (no [evidence], [judge_review]); refer to the lab's records in words instead. "
         "Never write author names with years, titles or a reference list yourself.\n"
-        "- The lab's calculations and checks are computed results; the reviews (checker_review, judge_review, "
-        "prior_work_search) are model opinions and can be wrong. When a review's number or claim disagrees with a "
-        "calculation, report both, say which is which, and work out from the evidence which one is right (check "
-        "units and definitions, e.g. a radius in horizon radii versus in GM/c^2) instead of repeating the review.\n"
+        "- calculated_results, calculator_inputs_used and the sweep are numbers the lab's code computed. Every number "
+        "you state about the idea's own case must be one of them, or follow from them by arithmetic you show. Note "
+        "which inputs the idea itself chose and which are the calculator's defaults (for example a black-hole mass); "
+        "never attribute a default-input result to a different value the idea states.\n"
+        "- The reviews (checker_review, judge_review, prior_work_search) are model opinions and can be wrong. If a "
+        "review's number disagrees with calculated_results, the calculation stands unless you can show where it "
+        "is wrong; say plainly that the review is mistaken and show the arithmetic (check units and definitions, "
+        "e.g. a radius in horizon radii versus in GM/c^2). Never repeat a review's number as fact.\n"
+        "- Do not state general physics facts that are not in the evidence or a numbered source (for example where "
+        "orbits exist or become unstable). If the chapter needs one, say it is outside the lab's evidence.\n"
         "- A passage reports what its authors claim, not settled fact; one paper does not overturn established "
         "results such as no-signalling, quantum energy inequalities or measured time dilation.\n"
         "- Write formulas in backticks exactly as the lab wrote them, e.g. `tau = t*sqrt(1 - v**2/c**2)`.\n"
@@ -262,7 +268,7 @@ def parse_chapter(raw):
 
 
 REVIEW_CHARS = 9_000        # Chapter text per review call: the free tier refuses one request for the whole draft.
-REVIEW_EVIDENCE_CHARS = 5_000
+REVIEW_EVIDENCE_CHARS = 7_000
 VERDICT_ORDER = ("sound", "minor problems", "serious problems")
 
 
@@ -284,9 +290,15 @@ def review_parts(chapters):
 def review_evidence(evidence):
     """The evidence a referee needs, without the long tables: they are printed by code, not claimed by the writer."""
     sweep = evidence.get("sweep") or {}
-    short = {**{key: value for key, value in evidence.items() if key not in ("sweep", "related_papers", "case_against",
-                                                                               "case_for", "bounds")},
-             "sweep_verdicts": sorted({row.get("verdict") for row in sweep.get("rows", [])} - {None}),
+    compact = lambda value: float(f"{value:.4g}") if isinstance(value, float) else value
+    rows = [{key: compact(value) for key, value in row.items()} for row in sweep.get("rows", [])]
+    # Computed numbers first, so they survive the length cut.
+    short = {"calculated_results": {k: compact(v) for k, v in (evidence.get("calculated_results") or {}).items()},
+             "calculator_inputs_used": evidence.get("calculator_inputs_used"),
+             "sweep": {"tool": sweep.get("tool"), "input": sweep.get("input"), "rows": rows},
+             **{key: value for key, value in evidence.items()
+                if key not in ("sweep", "related_papers", "case_against", "case_for", "bounds", "calculated_results",
+                               "calculator_inputs_used")},
              "related_papers": [paper.get("title") for paper in evidence.get("related_papers", [])]}
     return json.dumps(short, ensure_ascii=False, default=str)[:REVIEW_EVIDENCE_CHARS]
 
@@ -300,6 +312,10 @@ def review_prompt(evidence, chapters, keys=None):
         "that the evidence does not support, every physics error, and every place it claims more than the ladder "
         "step allows. Quote or closely paraphrase the sentence each time. Do not list style issues. If you find "
         "nothing in a category, return an empty list.\n"
+        "calculated_results, calculator_inputs_used and the sweep rows are computed by the lab's code and are part of "
+        "the evidence: a dossier that reports them is not fabricating. Reviews quoted in the evidence are model "
+        "opinions and can be wrong. Before you call a number an error, recompute it and show the arithmetic in the "
+        "finding (check units and definitions, e.g. a radius in horizon radii versus in GM/c^2).\n"
         "Return JSON: verdict (sound | minor problems | serious problems), unsupported_claims, physics_errors, "
         "overclaiming (lists of strings), summary (two or three sentences).\n"
         + review_evidence(evidence) + "\n\nDOSSIER (part):\n" + body[:REVIEW_CHARS + 2000]
@@ -309,7 +325,8 @@ def review_prompt(evidence, chapters, keys=None):
 def merge_reviews(parts):
     """One verdict from the parts: the worst verdict, every finding, and the part summaries."""
     merged = {"verdict": max((part["verdict"] for part in parts), key=VERDICT_ORDER.index),
-              "summary": " ".join(part["summary"] for part in parts if part.get("summary"))[:2400]}
+              "summary": " ".join(f"Part {n}: {part['summary']}" for n, part in enumerate(parts, 1)
+                                  if part.get("summary"))[:3000]}
     for key in ("unsupported_claims", "physics_errors", "overclaiming"):
         merged[key] = [item for part in parts for item in part.get(key, [])][:40]
     return merged
@@ -613,8 +630,15 @@ class Dossiers:
 
     def has(self, source, ref):
         with self.lock:
-            return self.db.execute("SELECT 1 FROM dossiers WHERE source=? AND ref=? AND state <> 'failed'",
+            # A failed dossier, or one replaced by a rewrite, does not block a new one.
+            return self.db.execute("SELECT 1 FROM dossiers WHERE source=? AND ref=? AND state NOT IN ('failed', 'superseded')",
                                    (source, ref)).fetchone() is not None
+
+    def supersede(self, source, ref):
+        """Keep the finished dossier for comparison, and let the idea get a new one."""
+        with self.lock, self.db:
+            return self.db.execute("UPDATE dossiers SET state='superseded' WHERE source=? AND ref=? AND state='done'",
+                                   (source, ref)).rowcount
 
     def unfinished(self):
         with self.lock:
