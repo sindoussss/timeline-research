@@ -17,7 +17,8 @@ BOILERPLATE = "A reusable research practice is to systematically vary one assump
 
 def no_search():
     return (patch("papers.search_papers", return_value=[]), patch("papers.search_arxiv", return_value=[]),
-            patch("papers.search_openalex", return_value=[]))
+            patch("papers.search_openalex", return_value=[]), patch("papers.search_semantic_scholar", return_value=[]),
+                  patch("papers.fetch_abstracts", return_value={}))
 
 
 class ScoringTests(unittest.TestCase):

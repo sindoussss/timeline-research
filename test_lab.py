@@ -24,7 +24,8 @@ class DashboardServiceTests(unittest.TestCase):
     def test_automatic_cycle_records_a_calculation_with_no_model_connection(self):
         with tempfile.TemporaryDirectory() as directory, closing(Lab(Path(directory))) as lab:
             with (patch("papers.search_papers", return_value=[]), patch("papers.search_arxiv", return_value=[]),
-                  patch("papers.search_openalex", return_value=[]),
+                  patch("papers.search_openalex", return_value=[]), patch("papers.search_semantic_scholar", return_value=[]),
+                  patch("papers.fetch_abstracts", return_value={}),
                   patch("lab.read_health", return_value={"ac_power": True, "cpu_util": 8}),
                   patch("lab.read_gpu_temperature", return_value=55),
                   patch("lab.ollama_models", create=True, side_effect=AssertionError("Ollama was contacted"))):

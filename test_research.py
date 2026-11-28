@@ -176,7 +176,8 @@ class QueryPoolTests(unittest.TestCase):
             phrase = lab.research.next_query()
             found = [{"id": "doi:10.1/new", "title": "New wormhole", "abstract": "", "year": 2025}]
             with (patch("papers.search_papers", return_value=found) as crossref,
-                  patch("papers.search_arxiv", return_value=[]), patch("papers.search_openalex", return_value=[]),
+                  patch("papers.search_arxiv", return_value=[]), patch("papers.search_openalex", return_value=[]), patch("papers.search_semantic_scholar", return_value=[]),
+                  patch("papers.fetch_abstracts", return_value={}),
                   patch("lab.read_health", return_value=QUIET), patch("lab.read_gpu_temperature", return_value=55)):
                 lab._cycle()
             self.assertEqual(crossref.call_args.args[0], phrase)

@@ -171,6 +171,7 @@ class Scout:
     def __init__(self, db, lock, teacher, research_store):
         self.db, self.lock, self.teacher, self.research = db, lock, teacher, research_store
         self.status = ""
+        self.rank = None          # Set by the lab when search by meaning is on; else keyword ranking.
         with lock, db:
             db.execute("""CREATE TABLE IF NOT EXISTS scout_ideas (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, entry TEXT NOT NULL, context TEXT NOT NULL,
@@ -212,9 +213,11 @@ class Scout:
     def _related(self, terms, arxiv_search):
         from papers import rank_papers
 
+        rank = self.rank or (lambda query, papers, limit: rank_papers(query, papers, limit=limit))
+
         with self.lock:
             library = [json.loads(row[0]) for row in self.db.execute("SELECT json FROM papers")]
-        found = rank_papers(terms, library, limit=5)
+        found = rank(terms, library, 5)
         try:
             found += arxiv_search(terms) if arxiv_search else []
         except Exception:  # A failed live search still leaves the saved library.

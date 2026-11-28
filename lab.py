@@ -327,6 +327,7 @@ class Lab:
         self.judge = judge.Judge(self.db, self.lock, self.directory)
         self.reports = report.Reports(self.db, self.lock, self.directory)
         self.journal_path = self.notebook.with_name("lab-journal.md")
+        self.meaning = None       # (vector index, embedder) once search by meaning is turned on; see enable_meaning_search.
         self._load_openalex_key()
         self._restore_archived_sources()
         self.paused = bool(self._read("paused", False))
@@ -368,16 +369,43 @@ class Lab:
         self.worker = None
 
     def _load_openalex_key(self):
-        """A key in openalex-key.txt works for the Windows task, which does not see shell variables."""
-        path = self.directory / "openalex-key.txt"
-        if os.environ.get("OPENALEX_API_KEY") or not path.is_file():
-            return
+        """Keys in openalex-key.txt and semantic-scholar-key.txt work for the Windows task, which does not see
+        shell variables. Both are optional."""
+        for name, variable in (("openalex-key.txt", "OPENALEX_API_KEY"), ("semantic-scholar-key.txt", "SEMANTIC_SCHOLAR_API_KEY")):
+            path = self.directory / name
+            if os.environ.get(variable) or not path.is_file():
+                continue
+            try:
+                key = path.read_text(encoding="utf-8").strip()
+            except (OSError, UnicodeDecodeError):
+                continue
+            if re.fullmatch(r"[A-Za-z0-9_-]{8,128}", key):
+                os.environ[variable] = key
+
+    ABSTRACT_BATCH = 50
+
+    def _fill_abstracts(self, all_papers, fetch):
+        """Ask OpenAlex once per cycle for abstracts of up to 50 saved papers that lack one. Each paper is asked
+        about only once (abstract_checked), so the request never repeats. all_papers is updated in place."""
+        waiting = [paper for paper in all_papers
+                   if not paper.get("abstract") and not paper.get("abstract_checked") and "/" in str(paper.get("id"))]
+        batch = waiting[:self.ABSTRACT_BATCH]
+        if not batch:
+            return 0
         try:
-            key = path.read_text(encoding="utf-8").strip()
-        except (OSError, UnicodeDecodeError):
-            return
-        if re.fullmatch(r"[A-Za-z0-9_-]{8,128}", key):
-            os.environ["OPENALEX_API_KEY"] = key
+            found = fetch([paper["id"] for paper in batch])
+        except Exception:   # A failed request leaves the papers to be tried on a later cycle.
+            return 0
+        if found is None:   # OpenAlex could not be asked (paused or unreachable): try these again later.
+            return 0
+        checked = timestamp()
+        with self.lock, self.db:
+            for paper in batch:
+                paper["abstract_checked"] = checked
+                if found.get(paper["id"]):
+                    paper.update(abstract=found[paper["id"]], evidence_kind="abstract")
+                self.db.execute("UPDATE papers SET json=? WHERE id=?", (json.dumps(paper), paper["id"]))
+        return sum(1 for paper in batch if found.get(paper["id"]))
 
     def _read(self, key, default):
         row = self.db.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
@@ -928,6 +956,41 @@ class Lab:
         self.wake.set()
         return True, message
 
+    def enable_meaning_search(self):
+        """Start the local embedding model in the background and, once it answers, search by meaning as well as
+        by keywords. Off by default (tests never start a model server); main() turns it on."""
+        import embeddings
+
+        def begin():
+            index = embeddings.VectorIndex(self.directory / "vectors.sqlite3")
+            embedder = embeddings.Embedder()
+            if not embedder.start():
+                index.close()
+                self.event("system", "Search by meaning is off: the local embedding model is not installed or did "
+                                     "not start. Keyword search continues.")
+                return
+            self.meaning = (index, embedder)
+            self.scout.rank = lambda query, library, limit: embeddings.hybrid_rank(query, library, limit, index, embedder)
+            self.event("system", f"Search by meaning is on ({index.count():,} papers indexed so far).")
+
+        threading.Thread(target=begin, name="embeddings", daemon=True).start()
+
+    def _search_library(self, query, all_papers):
+        """Rank saved papers for a query: by meaning and keywords when available, else keywords alone.
+        New or changed papers are embedded first, up to 300 per cycle."""
+        from papers import rank_papers
+
+        if not self.meaning:
+            return rank_papers(query, all_papers, limit=8)
+        import embeddings
+
+        index, embedder = self.meaning
+        try:
+            index.add(all_papers, embedder, limit=300, should_stop=self.stop.is_set)
+        except OSError:
+            pass   # The model server is busy or restarting; search with what is indexed.
+        return embeddings.hybrid_rank(query, all_papers, 8, index, embedder)
+
     def start(self):
         from experiments import tool_digest
 
@@ -956,6 +1019,10 @@ class Lab:
                 return
         if not self.review_finished.wait(5):
             return
+        if self.meaning:
+            index, embedder = self.meaning
+            embedder.stop()
+            index.close()
         self.db.close()
 
     def _sample(self):
@@ -1684,14 +1751,16 @@ class Lab:
         tested = False
         try:
             from experiments import run_experiment, validate_experiment
-            from papers import rank_papers, search_arxiv, search_openalex, search_papers, seed_papers
+            from papers import (fetch_abstracts, search_arxiv, search_openalex, search_papers,
+                                search_semantic_scholar, seed_papers)
 
             self._phase("Literature · Searching public physics papers")
             label = f"exploration phrase \"{explore}\"" if explore else query
-            self.event("search", f"Searching Crossref, arXiv, and OpenAlex for {label}.")
+            self.event("search", f"Searching Crossref, arXiv, OpenAlex and Semantic Scholar for {label}.")
             recent = bool((self.cycles // len(TOPICS)) % 2)
             sources = (("Crossref", search_papers, explore or query), ("arXiv", search_arxiv, explore or compact),
-                       ("OpenAlex", search_openalex, explore or compact))
+                       ("OpenAlex", search_openalex, explore or compact),
+                       ("Semantic Scholar", search_semantic_scholar, explore or compact))
             with ThreadPoolExecutor(max_workers=len(sources), thread_name_prefix="literature") as pool:
                 searches = [(name, pool.submit(search, search_query, recent=recent)) for name, search, search_query in sources]
                 batches = [(name, future.result()) for name, future in searches]
@@ -1711,7 +1780,10 @@ class Lab:
                         self.db.execute("INSERT INTO papers VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json,fetched_at=excluded.fetched_at",
                                         (paper["id"], json.dumps(paper), time.time()))
                 all_papers = [json.loads(row[0]) for row in self.db.execute("SELECT json FROM papers")]
-            evidence = rank_papers(query, all_papers, limit=8)
+            filled = self._fill_abstracts(all_papers, fetch_abstracts)
+            if filled:
+                self.event("search", f"Filled in {filled} missing abstract{'s' if filled != 1 else ''} from OpenAlex.")
+            evidence = self._search_library(query, all_papers)
             for paper in evidence:
                 original_record = known.get(paper["id"], {})
                 paper.update({key: original_record[key] for key in ("evidence_kind", "provider", "provider_id") if key in original_record})
@@ -1943,6 +2015,7 @@ def main():
     lab = Lab(options.data_dir, notebook=ROOT / "research-memory.md")
     try:
         with build_server(lab, options.port) as server:
+            lab.enable_meaning_search()
             lab.start()
             print(f"TimeLine listening at http://127.0.0.1:{server.server_port}/", flush=True)
             server.serve_forever()

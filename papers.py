@@ -21,7 +21,8 @@ from xml.etree import ElementTree
 _CROSSREF_ENDPOINT = "https://api.crossref.org/works"
 _ARXIV_ENDPOINT = "https://export.arxiv.org/api/query"
 _OPENALEX_ENDPOINT = "https://api.openalex.org/works"
-_METADATA_ENDPOINTS = frozenset({_CROSSREF_ENDPOINT, _ARXIV_ENDPOINT, _OPENALEX_ENDPOINT})
+_SEMANTIC_SCHOLAR_ENDPOINT = "https://api.semanticscholar.org/graph/v1/paper/search"
+_METADATA_ENDPOINTS = frozenset({_CROSSREF_ENDPOINT, _ARXIV_ENDPOINT, _OPENALEX_ENDPOINT, _SEMANTIC_SCHOLAR_ENDPOINT})
 _ARXIV_NAMESPACES = {"atom": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
 _ARXIV_MIN_INTERVAL_S = 3
 _ARXIV_LOCK = Lock()
@@ -257,6 +258,8 @@ def _metadata_body(endpoint, params, accept="application/json", api_key=""):
     headers = {"Accept": accept, "User-Agent": "LocalTimeTravelLab/1.0"}
     if api_key and endpoint == _OPENALEX_ENDPOINT:
         headers["Authorization"] = f"Bearer {api_key}"
+    if api_key and endpoint == _SEMANTIC_SCHOLAR_ENDPOINT:
+        headers["x-api-key"] = api_key
     request = Request(f"{endpoint}?{urlencode(params)}", headers=headers, method="GET")
     try:
         opener = build_opener(ProxyHandler({}), _NoRedirect())
@@ -268,6 +271,8 @@ def _metadata_body(endpoint, params, accept="application/json", api_key=""):
     except HTTPError as error:
         if endpoint == _OPENALEX_ENDPOINT and error.code in (401, 403, 429):
             _block_openalex(error.code, bool(api_key))
+        if endpoint == _SEMANTIC_SCHOLAR_ENDPOINT and error.code in (401, 403, 429):
+            _semantic_scholar_block["until"] = time.time() + 15 * 60     # Wait instead of retrying every cycle.
         return None
     except (OSError, HTTPException, ValueError):
         return None
@@ -421,6 +426,62 @@ def _from_openalex(item):
                    "OpenAlex", work_id)
 
 
+def _from_semantic_scholar(item):
+    if not isinstance(item, dict):
+        return None
+    title = _plain_text(item.get("title"), _MAX_TITLE_CHARS)
+    ids = item.get("externalIds") if isinstance(item.get("externalIds"), dict) else {}
+    # Only papers with a DOI or an arXiv number are kept, so every record can be checked against its publisher.
+    paper_id = _paper_id(_doi_id(ids.get("DOI"))) or _paper_id(f"arxiv:{ids['ArXiv']}" if ids.get("ArXiv") else "")
+    s2_id = item.get("paperId") if isinstance(item.get("paperId"), str) and item["paperId"].isalnum() else ""
+    if not title or not paper_id:
+        return None
+    year = item.get("year") if type(item.get("year")) is int and 1000 <= item["year"] <= 9999 else None
+    return _record(paper_id, title, year, _plain_text(item.get("venue"), 180) or "Semantic Scholar",
+                   _plain_text(item.get("abstract"), _MAX_ABSTRACT_CHARS), "Semantic Scholar", s2_id)
+
+
+_semantic_scholar_block = {"until": 0.0}
+
+
+def search_semantic_scholar(query: str, recent: bool = False) -> list[dict]:
+    """One page from Semantic Scholar's relevance search. Without a key it shares a public pool that is often
+    full; a refusal leaves this source empty and pauses it for 15 minutes. A free key in
+    semantic-scholar-key.txt in the data folder gives the lab its own allowance."""
+    query = _query_text(query)
+    if not query or time.time() < _semantic_scholar_block["until"]:
+        return []
+    params = {"query": query, "limit": _MAX_RESULTS, "fields": "title,abstract,year,venue,externalIds"}
+    if recent:
+        params["year"] = f"{datetime.now(UTC).year - 1}-"
+    key = os.environ.get("SEMANTIC_SCHOLAR_API_KEY", "").strip()
+    items = _metadata_json(_SEMANTIC_SCHOLAR_ENDPOINT, params, api_key=key).get("data")
+    return _unique_papers(map(_from_semantic_scholar, items[:_MAX_RESULTS])) if isinstance(items, list) else []
+
+
+def fetch_abstracts(paper_ids):
+    """Abstracts from OpenAlex for up to 50 saved papers that have a DOI but no abstract, in one request.
+    Returns {paper id: abstract} for those OpenAlex has, or None when OpenAlex could not be asked, so the
+    caller does not mark the papers as checked."""
+    dois = [paper_id for paper_id in paper_ids if _doi_id(paper_id)][:50]
+    if not dois:
+        return {}
+    if time.time() < _openalex_block["until"]:
+        return None
+    params = {"filter": "doi:" + "|".join(dois), "per_page": 50, "select": "doi,abstract_inverted_index"}
+    key = os.environ.get("OPENALEX_API_KEY", "").strip()
+    items = _metadata_json(_OPENALEX_ENDPOINT, params, api_key=key).get("results")
+    if not isinstance(items, list):
+        return None
+    found = {}
+    for item in items:
+        paper_id = _paper_id(_doi_id(item.get("doi"))) if isinstance(item, dict) else None
+        abstract = _openalex_abstract(item.get("abstract_inverted_index")) if paper_id else ""
+        if paper_id in dois and abstract:
+            found[paper_id] = abstract
+    return found
+
+
 def _in_publication_window(item, start, end):
     publication_date = item.get("publication_date") if isinstance(item, dict) else None
     return (isinstance(publication_date, str) and len(publication_date) == 10
@@ -454,46 +515,144 @@ def search_openalex(query: str, recent: bool = False) -> list[dict]:
     return _unique_papers(map(_from_openalex, items))
 
 
+def _stem(word):
+    """A light English stemmer: enough that 'converting', 'converted' and 'converts' match 'convert'."""
+    if len(word) > 5 and word.endswith(("lling", "lled")):          # British signalling -> signaling
+        word = word.replace("lling", "ling").replace("lled", "led")
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 5 and word.endswith("ing"):
+        return word[:-3]
+    if len(word) > 4 and word.endswith("ed") and not word.endswith("eed"):
+        return word[:-2]
+    if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        return word[:-1]
+    return word
+
+
+def _fold(text):
+    """Lower case without accents, so Gödel and Godel are the same word."""
+    import unicodedata
+
+    return "".join(char for char in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(char))
+
+
 def _words(text):
     if not isinstance(text, str):
         return []
     words = []
-    for word in _WORD.findall(text.casefold()):
+    for word in _WORD.findall(_fold(text)):
         if word in _STOP_WORDS or len(word) <= 1:
             continue
-        if len(word) > 4 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
-            word = word[:-1]
-        words.append(word)
+        words.append(_stem(word))
     return words
 
 
+# Standard abbreviations, spellings and named results in this field. When a query uses one form, the others
+# are searched too, at half weight. Only established terminology goes here, never words picked to suit a test.
+SEARCH_GLOSSARY = (
+    ("ctc", "ctcs", "closed timelike curve", "closed time-like curve"),
+    ("p-ctc", "pctc", "postselected closed timelike curve", "post-selected closed timelike curve"),
+    ("d-ctc", "deutsch closed timelike curve"),
+    ("qei", "quantum inequality", "quantum energy inequality"),
+    ("ford roman", "ford-roman", "quantum inequality"),
+    ("anec", "averaged null energy condition"),
+    ("nec", "null energy condition"),
+    ("wec", "weak energy condition"),
+    ("ftl", "faster than light", "faster-than-light", "superluminal", "tachyon"),
+    ("einstein rosen bridge", "einstein-rosen bridge", "wormhole"),
+    ("mty", "morris thorne yurtsever", "wormhole time machine"),
+    ("morris thorne", "morris-thorne", "traversable wormhole"),
+    ("alcubierre", "warp drive"),
+    ("gott", "cosmic string time machine"),
+    ("tipler", "rotating cylinder"),
+    ("kerr", "rotating black hole"),
+    ("novikov", "self-consistency principle"),
+    ("godel", "goedel"),
+    ("no-signalling", "no-signaling", "nonsignaling", "no signaling"),
+    ("gps", "global positioning system"),
+    ("ives stilwell", "ives-stilwell", "doppler time dilation"),
+    ("hafele keating", "hafele-keating", "atomic clocks around the world"),
+    ("retrocausal", "retrocausality", "backward causation"),
+    ("exotic matter", "negative energy"),
+    ("qft", "quantum field theory"),
+    ("gr", "general relativity"),
+    ("sr", "special relativity"),
+)
+EXPANSION_WEIGHT = 0.5
+TITLE_WEIGHT = 2.5
+BM25_K1, BM25_B = 1.2, 0.75
+_TOKEN_CACHE = {}
+
+
+def _expansions(query):
+    """Words of glossary forms that the query does not use itself, for each form the query does use."""
+    text = " " + " ".join(_WORD.findall(_fold(query).replace("-", " "))) + " "
+    added = []
+    for group in SEARCH_GLOSSARY:
+        forms = [" " + " ".join(_WORD.findall(_fold(form).replace("-", " "))) + " " for form in group]
+        if any(form in text for form in forms):
+            added += [word for form in forms if form not in text for word in _words(form)]
+    return added
+
+
+def _tokens(paper):
+    """(title words, title counts, abstract counts, title length, abstract length), cached per record."""
+    key = (paper.get("id"), paper.get("title"), paper.get("abstract"))
+    cached = _TOKEN_CACHE.get(key)
+    if cached is None:
+        if len(_TOKEN_CACHE) > 60_000:
+            _TOKEN_CACHE.clear()
+        title, abstract = _words(paper.get("title")), _words(paper.get("abstract"))
+        cached = _TOKEN_CACHE[key] = (title, Counter(title), Counter(abstract), len(title), len(abstract))
+    return cached
+
+
 def rank_papers(query: str, papers: list[dict], limit: int = 8, *, group_titles: bool = True) -> list[dict]:
-    """Retrieve by token overlap, then boost title coverage and exact phrases."""
-    query_words = _words(query[:_MAX_QUERY_CHARS]) if isinstance(query, str) else []
+    """BM25F over title and abstract, with glossary expansion of the query, plus small boosts for covering
+    every query word and for the whole phrase appearing in the title.
+
+    Title and abstract are length-normalised separately (BM25F), because most saved records have no
+    abstract: one shared length would rank short title-only records above the same paper with an abstract."""
+    query = query[:_MAX_QUERY_CHARS] if isinstance(query, str) else ""
+    query_words = _words(query)
     terms = set(query_words)
     if not terms or limit <= 0:
         return []
+    weights = {term: 1.0 for term in terms}
+    for word in _expansions(query):
+        weights.setdefault(word, EXPANSION_WEIGHT)
 
-    candidates = []
-    frequency = Counter()
+    candidates, frequency, title_total, abstract_total, with_abstract = [], Counter(), 0, 0, 0
     for paper in papers:
         paper_id = _paper_id(paper.get("id"))
         if not paper_id:
             continue
-        title_words = _words(paper.get("title"))
-        title_hits = terms.intersection(title_words)
-        hits = title_hits | terms.intersection(_words(paper.get("abstract")))
+        tokens = _tokens(paper)
+        title_words, title_counts, abstract_counts, title_length, abstract_length = tokens
+        title_total += title_length
+        if abstract_length:
+            abstract_total += abstract_length
+            with_abstract += 1
+        hits = [term for term in weights if title_counts.get(term) or abstract_counts.get(term)]
         frequency.update(hits)
         if hits:
-            candidates.append((paper_id, paper, title_words, title_hits, hits))
+            candidates.append((paper_id, paper, tokens, hits))
 
-    weights = {term: 1 + math.log((1 + len(papers)) / (1 + frequency[term])) for term in terms}
+    count = max(1, len(papers))
+    title_average = max(1.0, title_total / count)
+    abstract_average = max(1.0, abstract_total / max(1, with_abstract))
+    idf = {term: math.log(1 + (count - frequency[term] + 0.5) / (frequency[term] + 0.5)) for term in weights}
     ranked = {}
     phrase = " " + " ".join(query_words) + " "
-    for paper_id, paper, title_words, title_hits, hits in candidates:
-        score = sum(weights[term] for term in sorted(hits))
-        score += 2.5 * sum(weights[term] for term in sorted(title_hits))
-        score += 1.5 * len(hits) / len(terms)
+    for paper_id, paper, (title_words, title_counts, abstract_counts, title_length, abstract_length), hits in candidates:
+        title_norm = 1 - BM25_B + BM25_B * title_length / title_average
+        abstract_norm = 1 - BM25_B + BM25_B * abstract_length / abstract_average
+        score = 0.0
+        for term in hits:
+            tf = TITLE_WEIGHT * title_counts[term] / title_norm + abstract_counts[term] / abstract_norm
+            score += weights[term] * idf[term] * tf * (BM25_K1 + 1) / (tf + BM25_K1)
+        score += 1.5 * len(terms.intersection(hits)) / len(terms)
         if len(query_words) > 1 and phrase in (" " + " ".join(title_words) + " "):
             score += 2
         current = ranked.get(paper_id)
@@ -510,13 +669,22 @@ def rank_papers(query: str, papers: list[dict], limit: int = 8, *, group_titles:
     ordered = sorted(ranked.values(), key=lambda record: (-record["score"], record["id"]))
     if not group_titles:
         return ordered[:limit]
-    seen, selected = set(), []
+    return group_versions(ordered, limit)
+
+
+def group_versions(ordered, limit):
+    """Versions of one paper (same title) take one slot; the version with an abstract is the one shown."""
+    slots, selected = {}, []
     for record in ordered:
         title = tuple(_WORD.findall(unescape(record["title"]).casefold()))
-        if title and title in seen:
+        if title and title in slots:
+            index = slots[title]
+            if not selected[index].get("abstract") and record.get("abstract"):
+                selected[index] = {**record, "score": selected[index]["score"]}
             continue
-        seen.add(title)
-        selected.append(record)
         if len(selected) == limit:
-            break
+            continue
+        if title:
+            slots[title] = len(selected)
+        selected.append(record)
     return selected

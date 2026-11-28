@@ -108,6 +108,28 @@ Their verdicts are "within reach" or "beyond today", using stated lines: 1% of a
 
 **OpenAlex** limits anonymous use to a shared daily budget. When the budget runs out, the lab stops calling OpenAlex until shortly after midnight UTC. To get a separate budget, create a free key at openalex.org and save it as `openalex-key.txt` in the data directory, then restart the lab.
 
+**Semantic Scholar** is the fourth source. Without a key it shares a public pool that is often full; a refusal leaves it empty for that cycle and pauses it for 15 minutes. A free key from semanticscholar.org saved as `semantic-scholar-key.txt` gives the lab its own allowance. Only papers with a DOI or an arXiv number are kept from it.
+
+**Filling in abstracts.** About 60% of saved records came without an abstract, so only their title could be searched. Each search cycle the lab asks OpenAlex, in one request, for the abstracts of up to 50 of them. Each paper is asked about once; if OpenAlex is paused or unreachable, the papers wait for a later cycle.
+
+**How the library is searched.** `papers.rank_papers` scores title and abstract with BM25F: each field is length-normalised against its own average, so a short title-only record no longer outranks the same topic with an abstract, and title words count 2.5 times. Words are lightly stemmed (converting, converted → convert) and accents are ignored (Gödel = Godel). A glossary of standard terms (CTC, QEI, ANEC, FTL, Morris–Thorne, Alcubierre, Gott, Novikov and others) adds the other forms of a term to the query at half weight. When several records are versions of one paper, they take one slot and the version with an abstract is shown.
+
+**Retrieval test** (`retrieval_bench.py`). 40 search phrases, written the way the journal and scout write them, each with the paper that answers it, plus 20 held-out phrases (`retrieval_holdout.py`) written afterwards from a random sample of the library and never used to tune anything. Any version of a target paper counts as a hit. Run `python retrieval_bench.py --data-dir <data folder> --show`. On the lab's library of 11,200 records:
+
+| | Top 10 | Top 50 | Mean reciprocal rank |
+|---|---|---|---|
+| 40 tuning phrases: before → after | 77.5% → 85% | 90% → 95% | 0.605 → 0.672 |
+| 20 held-out phrases: before → after | 90% → 100% | 95% → 100% | 0.693 → 0.745 |
+
+**Search by meaning** (`embeddings.py`). A local embedding model, nomic-embed-text v1.5 (146 MB, Q8_0, SHA-256 checked against Hugging Face), runs in llama.cpp's `llama-server` on the laptop's GPU, so no paper text leaves the computer. It turns each paper's title and abstract into a 768-number vector, stored in `vectors.sqlite3` in the data folder; embedding the whole library took under a minute. A search phrase is embedded the same way, and the closest papers are fused with the keyword ranking by reciprocal rank (each list's rank r adds 1/(60 + r)). New or changed papers are embedded at the start of each cycle, up to 300 at a time. If the model is missing or its server stops, search falls back to keywords alone. The lab starts the server itself; it is off in the tests.
+
+| Same tests, all 11,200 records | Top 10 | Top 50 | Mean reciprocal rank |
+|---|---|---|---|
+| Tuning: keywords → keywords + meaning | 85% → 87.5% | 95% → 97.5% | 0.672 → 0.680 |
+| Held-out: keywords → keywords + meaning | 100% → 95% | 100% → 100% | 0.745 → 0.781 |
+
+The gain is real but small; with 60 phrases, most of these differences are one or two phrases. Meaning alone was tried too and was best on the held-out set (MRR 0.806) but worst on the tuning set (0.592), so both are used together. The useful finding is that a right paper is now in the top 50 for 97.5–100% of phrases: what remains is the order within those 50, which is the job of a reranker. Phrases that still miss the top 10 include "Hawking time machines forbidden by vacuum polarization" (rank 20) and "Ford Roman quantum inequality wormhole" (rank 34).
+
 **CPU heat.** Windows reports a CPU *performance limit*, normally 100%. When it stays below 85% for three readings in a row, the CPU is being slowed for heat. Research and reviews then pause for 15 minutes and resume once the limit is back above 95%. This hold survives a restart and works alongside the GPU temperature hold.
 
 **Calculation reuse.** When a scheduled cycle repeats the exact inputs of a check that passed in the last seven days, it reuses the saved result instead of starting the sandbox. The reference check still runs. Editing `experiments.py` invalidates every reused result. The paper search still runs on every cycle.
