@@ -8,6 +8,7 @@ a k ruled out by measurements) is not a mistake, and the writer is told not to d
 import json
 import re
 
+import consistency
 import experiments
 import research
 
@@ -103,6 +104,7 @@ def problems(entry, context=None, failed=()):
             hint = " (3 or more for a stable orbit)" if tool == "black_hole_time" else ""
             found.append(f"idea_value {value} is outside what {tool} accepts. Change idea_value to a number from "
                          f"{field['min']:g} to {field['max']:g}{hint}: the {field['label'].lower()} in {field['unit']}.")
+        found += consistency.mismatches(entry)      # The text and the calculation must describe the same case.
     if tool in ("wormhole_qei", "wormhole_bit") and type(value) in (int, float)             and 0 < value < experiments._PLANCK_LENGTH:
         found.append(f"idea_value {value} m is smaller than the Planck length ({experiments._PLANCK_LENGTH:.3g} m), "
                      "where no tested physics applies, so the check cannot say anything about it. Use a throat of "

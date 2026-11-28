@@ -262,7 +262,8 @@ These safeguards protect the lab from its own mistakes. None of them changes the
 - a formula with an unknown symbol or wrong units;
 - a new-physics formula that breaks before the measurement test;
 - a time-loop check, which cannot test the idea;
-- a formula with the wrong number in front, a missing or failed derivation, or a repeat of a dead end.
+- a formula with the wrong number in front, a missing or failed derivation, or a repeat of a dead end;
+- text that describes a different case from the one calculated (`consistency.py`). The idea's own numbers are read in the calculator's units (a throat in m, a speed in c, a radius in horizon radii or GM/c², an angle in degrees or π, a laser power in GW, a string tension, a spin) and must agree with idea_value within 5%. For the four future-travel calculators, a time-dilation factor the text claims must agree with what the calculator gives within 15%. Replayed over the 46 saved ideas it caught exactly the four real mismatches: #22 (2π written, 180° tested), #23 (4 GM/c² is 2 horizon radii, 4 tested), #30 (a factor of 7 claimed, 2.29 for the 0.9c trip the calculator tests) and #34 (2.5× claimed, 1.26× calculated), and flagged nothing else.
 
 If it finds any, the writer gets its draft and the mistakes back. It has up to two rounds to fix them, and the version with the fewest mistakes is saved. Physics results, such as a throat that cannot stay open, are not mistakes, and the writer is told not to change an input just to pass a limit. The first draft and its mistakes are kept in the entry's context. The activity feed and the notebook say what was fixed. With gpt-oss each fix takes one more Groq call of about 3 s. With Qwen it takes one more GPU run of about 10 s.
 
