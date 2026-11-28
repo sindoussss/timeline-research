@@ -36,19 +36,34 @@ AGAINST = (
     {"id": "anec", "name": "Averaged null energy condition",
      "claim": "Along a complete light ray the averaged energy cannot be negative, but every traversable wormhole "
               "needs it to be.",
-     "standing": "proved for quantum field theory in flat spacetime; in curved spacetime only partly",
-     "assumptions": "Flat spacetime, or the achronal (self-consistent, no time-loop) form in curved spacetime.",
+     "standing": "proved in flat spacetime, even for interacting fields; in curved spacetime only the achronal form, "
+                 "under stated assumptions, and with a known counterexample for conformal coupling",
+     "assumptions": "Flat spacetime; or, in curved spacetime, a light ray that is achronal (no two of its points can be "
+                    "joined by a slower-than-light path), a globally hyperbolic spacetime, Hadamard states and "
+                    "semiclassical gravity. Achronal ANEC leaves open a tunnel joining two mouths in the same "
+                    "exterior, where the ray through the tunnel is not achronal.",
      "checks": ["new_physics_past"],
      "sources": ["Faulkner et al. (2016), doi 10.1007/JHEP09(2016)038",
-                 "Graham and Olum (2007), doi 10.1103/PhysRevD.76.064001"]},
+                 "Graham and Olum (2007), doi 10.1103/PhysRevD.76.064001",
+                 "Wald and Yurtsever (1991), doi 10.1103/PhysRevD.44.403",
+                 "Urban and Olum (2010), doi 10.1103/PhysRevD.81.024039",
+                 "Wall (2010), doi 10.1103/PhysRevD.81.024038"]},
     {"id": "chronology-protection", "name": "Chronology protection (Hawking)",
      "claim": "Creating a time machine in a finite region needs negative energy, and quantum fluctuations piling "
               "up at the moment a time loop forms would destroy it.",
      "standing": "theorem (classical part: negative energy is required); conjecture (quantum part)",
-     "assumptions": "The quantum part assumes semiclassical gravity stays valid up to the moment the loop forms; "
-                    "Kim and Thorne argued quantum gravity may cut the growth off.",
+     "assumptions": "The quantum part assumes semiclassical gravity stays valid up to the moment the loop forms, that "
+                    "vacuum energy gravitates, that the field is in a Hadamard state, and that quantum gravity cuts the "
+                    "divergence off at an invariant Planck interval (Hawking) rather than at a Planck time in the "
+                    "wormhole's frame (Kim and Thorne, who found a metric distortion of only about (l_P/D)(l_P/c*dt), "
+                    "1e-35 for a 1 m wormhole). The vacuum energy diverges as 1/dt**3 with no general cancellation "
+                    "between fields (Klinkhammer). Visser showed metric fluctuations hide the onset behind a "
+                    "reliability horizon, where semiclassical gravity stops being trustworthy. A special vacuum with "
+                    "zero stress tensor exists in Misner space (Li and Gott).",
      "checks": ["time_machine_horizon"],
-     "sources": ["Hawking (1992), doi 10.1103/PhysRevD.46.603", "Kim and Thorne (1991), doi 10.1103/PhysRevD.43.3929"]},
+     "sources": ["Hawking (1992), doi 10.1103/PhysRevD.46.603", "Kim and Thorne (1991), doi 10.1103/PhysRevD.43.3929",
+                 "Klinkhammer (1992), doi 10.1103/PhysRevD.46.3388", "Visser (1997), doi 10.1016/S0370-2693(97)01226-4",
+                 "Li and Gott (1998), doi 10.1103/PhysRevLett.80.2980"]},
     {"id": "krw", "name": "Kay–Radzikowski–Wald theorem",
      "claim": "On the boundary where a time machine would switch on, the energy of quantum fields cannot be defined.",
      "standing": "theorem in quantum field theory on curved spacetime",
@@ -99,10 +114,11 @@ OBSERVATIONS = (
 LOOPHOLE_TESTS = {
     "no-signalling": ("nonlinear_qm", "born_rule"),
     "quantum-inequalities": ("new_physics_past",),
-    "anec": ("new_physics_past",),
     "gott": ("gott_strings",),
 }
 UNTESTABLE_BECAUSE = {
+    "anec": "no finite experiment measures the energy along an entire infinite light ray; Casimir experiments measure "
+            "a force between plates, not that integral",
     "chronology-protection": "whether quantum gravity stops the growth of vacuum energy cannot be measured today",
     "krw": "the theorem holds on any fixed classical spacetime; escaping it needs quantum gravity, which no experiment reaches",
     "kerr-interior": "no observation reaches the inner horizon of a black hole",
