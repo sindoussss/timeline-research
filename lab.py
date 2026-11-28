@@ -1322,6 +1322,15 @@ class Lab:
 
         failed = self._failed_ideas()
         entry, note = precheck.check_and_fix(entry, rewrite, context=context, failed=failed)
+        if note and not note["fixed"] and note.get("error") and not note["rounds"]:
+            # The quick checks found mistakes but Groq could not be asked to fix them (usually a rate limit).
+            # Saving a draft the lab knows is wrong helps no one: drop it and let Qwen write and fix the entry
+            # on the GPU, which needs no Groq allowance.
+            self.journal_cloud_retry_at = time.time() + 30 * 60
+            self.event("guard", f"The quick checks found {len(note['remaining'])} mistake(s) in Groq's draft, but Groq "
+                                f"could not fix them ({note['error'][:120]}). The draft was not saved; Qwen will write "
+                                "the entry for now.")
+            return True
         entry = self._self_check(entry, context, failed)
         context["written_by"] = self.teacher.model
         if note:
@@ -1715,6 +1724,8 @@ class Lab:
         """One piece of work on an evidence dossier: gather the evidence, write one chapter, review, or render."""
         if time.time() < self.dossier_after:
             return False
+        if any(time.time() < until for until in self.teacher.key_blocked):
+            return False      # A Groq key is resting after a rate limit: the journal and its fixes come first.
         row = self.dossiers.unfinished()
         return self._advance_dossier(row) if row else self._start_dossier()
 

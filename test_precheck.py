@@ -124,6 +124,24 @@ class FlowTests(unittest.TestCase):
         self.assertTrue(saved["context"]["draft_check"]["fixed"])
         self.assertTrue(any("Check and fix" in event["text"] for event in lab.snapshot()["events"]))
 
+    def test_a_draft_with_mistakes_is_not_saved_when_groq_cannot_fix_it(self):
+        from teacher import TeacherError
+        lab = self.lab
+        calls = iter([(json.dumps(BAD), 0), TeacherError("All Groq keys are resting.")])
+
+        def call(*args, **kwargs):
+            answer = next(calls)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        with patch.object(type(lab.teacher), "enabled", new=property(lambda self: True)), \
+                patch.object(lab.teacher, "_call", side_effect=call):
+            self.assertTrue(lab._journal_step())
+        self.assertIsNone(lab.research.last_entry())                     # Nothing known to be wrong was saved ...
+        self.assertGreater(lab.journal_cloud_retry_at, 0)                # ... and Qwen writes the next entry.
+        self.assertTrue(any("was not saved" in event["text"] for event in lab.snapshot()["events"]))
+
     def test_qwen_writer_fixes_its_draft_with_a_larger_window(self):
         lab = self.lab
         lab.journal_cloud_retry_at = float("inf")
