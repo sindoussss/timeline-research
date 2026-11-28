@@ -85,6 +85,307 @@ function create(tag, className, content = "") {
   return node;
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// Readable mathematics. The lab writes formulas in program syntax (tau = t*sqrt(1 - v**2/c**2), 1.34e+113).
+// These helpers parse that syntax and draw it as MathML, which browsers render natively as real equations:
+// fractions, roots, powers, Greek letters and "× 10ⁿ" numbers. Anything that does not parse stays plain text.
+const MATHML = "http://www.w3.org/1998/Math/MathML";
+const GREEK = { alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", theta: "θ", lambda: "λ", mu: "μ",
+  nu: "ν", sigma: "σ", phi: "φ", chi: "χ", psi: "ψ", omega: "ω", tau: "τ", rho: "ρ", pi: "π", hbar: "ℏ" };
+const MATH_FUNCTIONS = { sqrt: "√", exp: "exp", log: "log", ln: "ln", sin: "sin", cos: "cos", tan: "tan",
+  sinh: "sinh", cosh: "cosh", tanh: "tanh", atanh: "artanh", asinh: "arsinh", acosh: "arcosh", abs: "abs" };
+const NUMBER = /^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/;
+const NAME = /^[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)?/;
+
+function mathTokens(source) {
+  const tokens = [];
+  let rest = source.replace(/\^/g, "**").replace(/−/g, "-").replace(/·|×/g, "*");
+  while (rest.length) {
+    const space = rest.match(/^\s+/);
+    if (space) { rest = rest.slice(space[0].length); continue; }
+    const number = rest.match(NUMBER);
+    const name = !number && rest.match(NAME);
+    const op = rest.startsWith("**") ? "**" : "+-*/()=".includes(rest[0]) ? rest[0] : null;
+    if (number) tokens.push({ kind: "num", value: number[0] });
+    else if (name) tokens.push({ kind: "name", value: name[0] });
+    else if (op) tokens.push({ kind: "op", value: op });
+    else return null;
+    rest = rest.slice((number || name || [op])[0].length);
+  }
+  return tokens;
+}
+
+// Recursive descent with Python's precedence: = < + - < * / < unary - < ** (right-associative) < calls.
+function parseMath(source) {
+  const tokens = mathTokens(source);
+  if (!tokens || !tokens.length) return null;
+  let at = 0;
+  const peek = () => tokens[at];
+  const isOp = value => peek()?.kind === "op" && peek().value === value;
+  function primary() {
+    const token = tokens[at++];
+    if (!token) throw 0;
+    if (token.kind === "num") return { t: "num", v: token.value };
+    if (token.kind === "name") {
+      if (Object.hasOwn(MATH_FUNCTIONS, token.value) && isOp("(")) {
+        at += 1;
+        const argument = sum();
+        if (!isOp(")")) throw 0;
+        at += 1;
+        return { t: "call", f: token.value, a: argument };
+      }
+      return { t: "name", v: token.value };
+    }
+    if (token.value === "(") {
+      const inner = sum();
+      if (!isOp(")")) throw 0;
+      at += 1;
+      return { t: "group", a: inner };
+    }
+    throw 0;
+  }
+  function power() {
+    const base = primary();
+    if (isOp("**")) { at += 1; return { t: "pow", a: base, b: unary() }; }
+    return base;
+  }
+  function unary() {
+    if (isOp("-")) { at += 1; return { t: "neg", a: unary() }; }
+    if (isOp("+")) { at += 1; return unary(); }
+    return power();
+  }
+  function product() {
+    let left = unary();
+    while (isOp("*") || isOp("/")) {
+      const op = tokens[at++].value;
+      left = { t: op === "*" ? "mul" : "div", a: left, b: unary() };
+    }
+    return left;
+  }
+  function sum() {
+    let left = product();
+    while (isOp("+") || isOp("-")) {
+      const op = tokens[at++].value;
+      left = { t: op === "+" ? "add" : "sub", a: left, b: product() };
+    }
+    return left;
+  }
+  try {
+    let tree = sum();
+    if (isOp("=")) { at += 1; tree = { t: "eq", a: tree, b: sum() }; }
+    return at === tokens.length ? tree : null;
+  } catch {
+    return null;
+  }
+}
+
+function mathNode(tag, ...children) {
+  const node = document.createElementNS(MATHML, tag);
+  for (const child of children) node.append(typeof child === "string" ? document.createTextNode(child) : child);
+  return node;
+}
+const mo = symbol => mathNode("mo", symbol);
+const unwrap = node => node.t === "group" ? unwrap(node.a) : node;
+
+function numberNode(value) {
+  const [mantissa, exponent] = value.toLowerCase().split("e");
+  if (exponent === undefined) return mathNode("mn", value);
+  const power = mathNode("msup", mathNode("mn", "10"), mathNode("mn", String(Number(exponent)).replace("-", "−")));
+  return mantissa === "1" ? power : mathNode("mrow", mathNode("mn", mantissa), mo("×"), power);
+}
+
+function nameNode(value) {
+  const [base, sub] = value.split("_");
+  const letter = GREEK[base] || base;
+  const node = mathNode("mi", letter);
+  if (letter.length > 1) node.setAttribute("mathvariant", "normal");
+  return sub ? mathNode("msub", node, mathNode("mi", GREEK[sub] || sub)) : node;
+}
+
+// Brackets and the inline slash sit tight against their contents, as in printed maths.
+const tight = (symbol, space = "0") => {
+  const node = mo(symbol);
+  node.setAttribute("lspace", space);
+  node.setAttribute("rspace", space);
+  node.setAttribute("stretchy", "false");
+  return node;
+};
+const fenced = inner => mathNode("mrow", tight("("), inner, tight(")"));
+const isSum = node => ["add", "sub"].includes(unwrap(node).t);
+
+// Draw one tree. Brackets are added only where the meaning needs them; fractions and roots group by themselves.
+let inlineMath = false;     // True while drawing maths that sits inside a sentence.
+function drawMath(node) {
+  switch (node.t) {
+    case "num": return numberNode(node.v);
+    case "name": return nameNode(node.v);
+    case "group": return drawMath(node.a);
+    case "eq": return mathNode("mrow", drawMath(node.a), mo("="), drawMath(node.b));
+    case "add": return mathNode("mrow", drawMath(node.a), mo("+"), drawMath(node.b));
+    case "sub": return mathNode("mrow", drawMath(node.a), mo("−"), isSum(node.b) ? fenced(drawMath(node.b)) : drawMath(node.b));
+    case "neg": {
+      const inner = unwrap(node.a);
+      return mathNode("mrow", mo("−"), isSum(inner) ? fenced(drawMath(inner)) : drawMath(inner));
+    }
+    case "div": {
+      // A minus sign in the numerator goes in front of the fraction: −(a/b) rather than (−a)/b.
+      let top = unwrap(node.a);
+      let sign = false;
+      while (top.t === "neg" || (top.t === "mul" && unwrap(top.a).t === "neg")) {
+        sign = !sign;
+        top = top.t === "neg" ? unwrap(top.a) : { t: "mul", a: unwrap(top.a).a, b: top.b };
+      }
+      // Inside a sentence a stacked fraction would be tiny, so it is written a/b, as printed text does.
+      const bottom = unwrap(node.b);
+      const fraction = !inlineMath ? mathNode("mfrac", drawMath(top), drawMath(bottom))
+        : mathNode("mrow", isSum(top) ? fenced(drawMath(top)) : drawMath(top), tight("/", "0.05em"),
+          ["num", "name", "call", "pow"].includes(bottom.t) ? drawMath(bottom) : fenced(drawMath(bottom)));
+      return sign ? mathNode("mrow", mo("−"), fraction) : fraction;
+    }
+    case "mul": {
+      const left = unwrap(node.a), right = unwrap(node.b);
+      const leftNode = isSum(left) ? fenced(drawMath(left)) : drawMath(left);
+      const rightNode = isSum(right) || right.t === "neg" ? fenced(drawMath(right)) : drawMath(right);
+      // Numbers next to numbers need a visible ×; elsewhere multiplication is implied, as in print.
+      const firstOf = tree => ["mul", "div", "pow"].includes(tree.t) ? firstOf(unwrap(tree.a)) : tree;
+      const lastOf = tree => tree.t === "mul" ? lastOf(unwrap(tree.b)) : tree;
+      const needsTimes = firstOf(right).t === "num" || (lastOf(left).t === "num" && String(lastOf(left).v).includes("e"));
+      return mathNode("mrow", leftNode, needsTimes ? mo("×") : mo("⁢"), rightNode);
+    }
+    case "pow": {
+      const base = unwrap(node.a);
+      const simple = ["num", "name", "call"].includes(base.t) && !(base.t === "num" && /e/i.test(base.v));
+      const exponent = unwrap(node.b);
+      return mathNode("msup", simple ? drawMath(base) : fenced(drawMath(base)), drawMath(exponent));
+    }
+    case "call": {
+      const argument = unwrap(node.a);
+      if (node.f === "sqrt") return mathNode("msqrt", drawMath(argument));
+      if (node.f === "exp") return mathNode("msup", mathNode("mi", "e"), drawMath(argument));
+      if (node.f === "abs") return mathNode("mrow", mo("|"), drawMath(argument), mo("|"));
+      const name = mathNode("mi", MATH_FUNCTIONS[node.f]);
+      name.setAttribute("mathvariant", "normal");
+      return mathNode("mrow", name, mo("⁡"), fenced(drawMath(argument)));
+    }
+    default: return mathNode("mtext", "?");
+  }
+}
+
+// Only words that are maths symbols may appear in a rendered expression, so ordinary prose is never touched.
+const MATH_WORDS = new Set([...Object.keys(GREEK), ...Object.keys(MATH_FUNCTIONS)]);
+function mathWorthy(tree, source) {
+  let ok = true;
+  const visit = node => {
+    if (!node || !ok) return;
+    if (node.t === "name" && node.v.length > 1 && !node.v.includes("_") && !MATH_WORDS.has(node.v)) ok = false;
+    for (const key of ["a", "b"]) visit(node[key]);
+  };
+  visit(tree);
+  return ok && /\*|\^|sqrt\(|exp\(|tanh\(|log\(|ln\(/.test(source);
+}
+
+function mathElement(source, display = false) {
+  const tree = parseMath(source);
+  if (!tree) return null;
+  const math = mathNode("math", drawMath(tree));
+  if (display) math.setAttribute("display", "block");
+  math.setAttribute("title", source);         // The original syntax stays available on hover and for copying.
+  return math;
+}
+
+// A formula shown on its own line. Falls back to the original text if it cannot be read.
+function formulaView(source) {
+  const box = create("div", "formula");
+  const math = mathElement(source, true);
+  box.append(math || document.createTextNode(source));
+  if (!math) box.classList.add("formula-raw");
+  return box;
+}
+
+// Find expressions inside a sentence and draw them; also turn 1.34e+113 into 1.34 × 10¹¹³.
+const EXPRESSION_START = /[A-Za-z0-9(−-]/;
+function scanExpression(source, start) {
+  const tokens = [];
+  let i = start, depth = 0, expectOperand = true, end = -1;
+  const ops = ["**", "*", "/", "+", "-", "−", "=", "^", "·"];
+  while (i < source.length) {
+    let j = i;
+    while (source[j] === " ") j += 1;
+    const rest = source.slice(j);
+    if (expectOperand) {
+      if (rest[0] === "(") { depth += 1; i = j + 1; continue; }
+      if (rest[0] === "-" || rest[0] === "−") { i = j + 1; continue; }
+      const number = rest.match(NUMBER);
+      const name = !number && rest.match(NAME);
+      if (!number && !name) break;
+      const word = (number || name)[0];
+      if (name && Object.hasOwn(MATH_FUNCTIONS, word) && rest[word.length] === "(") {
+        depth += 1; i = j + word.length + 1; continue;
+      }
+      if (/[A-Za-z0-9_]/.test(rest[word.length] || "")) break;
+      tokens.push(word);
+      i = j + word.length;
+      expectOperand = false;
+      if (depth === 0) end = i;
+    } else {
+      if (rest[0] === ")" && depth > 0) { depth -= 1; i = j + 1; if (depth === 0) end = i; continue; }
+      const op = ops.find(symbol => rest.startsWith(symbol));
+      if (!op) break;
+      i = j + op.length;
+      expectOperand = true;
+    }
+  }
+  return tokens.length >= 2 && end > start ? end : -1;
+}
+
+function richText(content) {
+  const fragment = document.createDocumentFragment();
+  const source = text(content);
+  let plain = "";
+  const flush = () => {
+    // Plain numbers in scientific notation, such as 6e-36 or 1.34e+113.
+    // Also names with a subscript, such as R_s or M_sun.
+    const parts = plain.split(/(\b\d+(?:\.\d+)?[eE][+-]?\d+\b|\b[A-Za-z]_[A-Za-z0-9]{1,4}\b)/);
+    parts.forEach((part, index) => {
+      if (index % 2 === 0) { if (part) fragment.append(part); return; }
+      fragment.append(mathNode("math", part.includes("_") ? nameNode(part) : numberNode(part)));
+    });
+    plain = "";
+  };
+  let i = 0;
+  while (i < source.length) {
+    const boundary = i === 0 || !/[A-Za-z0-9_.]/.test(source[i - 1]);
+    if (boundary && EXPRESSION_START.test(source[i])) {
+      const end = scanExpression(source, i);
+      if (end > 0) {
+        const piece = source.slice(i, end);
+        const tree = parseMath(piece);
+        if (tree && mathWorthy(tree, piece)) {
+          flush();
+          inlineMath = true;
+          const math = mathNode("math", drawMath(tree));
+          inlineMath = false;
+          math.setAttribute("title", piece);
+          fragment.append(math);
+          i = end;
+          continue;
+        }
+      }
+    }
+    plain += source[i];
+    i += 1;
+  }
+  flush();
+  return fragment;
+}
+
+function richParagraph(className, content) {
+  const node = create("p", className);
+  node.append(richText(content));
+  return node;
+}
+// ---------------------------------------------------------------------------------------------------------
+
 function readDate(value) {
   if (!text(value)) return null;
   const date = new Date(value);
@@ -333,7 +634,7 @@ function renderTests() {
         metadata.append(create("span", "", check.verification.passed ? "Reference matched" : "Reference check failed"));
       }
       if (metadata.textContent) row.append(metadata);
-      if (text(check.detail)) row.append(create("p", "", text(check.detail)));
+      if (text(check.detail)) row.append(richParagraph("", check.detail));
       if (check.plot && Number.isSafeInteger(check.id) && check.id > 0) row.append(plotPanel(check));
       return row;
     });
@@ -563,7 +864,12 @@ function renderLiveActivity(mode) {
     title = "Search queued";
   }
 
+  // Do not repeat the title in the detail line ("Waiting for the next scan · Waiting for the next research cycle").
+  const letters = value => text(value).toLowerCase().replace(/[^a-z]/g, "");
+  if (detail && letters(detail).startsWith(letters(title).slice(0, 14))) detail = "";
   element("live-activity").dataset.state = state;
+  const pill = document.querySelector(".live-pill");
+  if (pill) pill.dataset.state = !connected ? "off" : mode === "paused" ? "paused" : state;
   const learningBusy = connected && snapshot?.learning?.busy;
   document.body.dataset.mood = !connected || state === "hold" || mode === "paused" ? "resting"
     : learningBusy ? "writing"
@@ -873,11 +1179,26 @@ function lessonRow(lesson) {
 
 function labelled(label, value, className = "") {
   const node = create("p", "learning-copy" + (className ? ` ${className}` : ""));
-  node.append(create("strong", "", label), create("span", "", text(value)));
+  const body = create("span", "");
+  body.append(richText(value));
+  node.append(create("strong", "", label), body);
   return node;
 }
 
 const isNone = value => text(value).toLowerCase().replace(/[.\s]/g, "") === "none";
+
+// Verdict colours: green for a result that holds, red for ruled out or broken, amber for "cannot tell".
+const VERDICT_TONES = {
+  good: ["passes", "units ok", "within reach", "follows", "consistent", "possibly new"],
+  bad: ["ruled out", "check failed", "wrong factor", "does not follow", "missing"],
+  warn: ["outside known physics", "beyond today", "not testable", "simulated only", "quantum-only", "probably known"],
+};
+function verdictBadge(verdict) {
+  const badge = create("span", "badge", verdict);
+  const tone = Object.keys(VERDICT_TONES).find(key => VERDICT_TONES[key].includes(verdict.toLowerCase()));
+  if (tone) badge.dataset.tone = tone;
+  return badge;
+}
 
 function journalRow(item, compact = false) {
   const entry = item.entry || {};
@@ -896,29 +1217,26 @@ function journalRow(item, compact = false) {
   if (!compact) row.append(create("p", "learning-meta", `Next search: ${text(entry.next_search)}`));
   if (text(entry.idea) && !isNone(entry.idea)) {
     const idea = labelled("Unverified idea", entry.idea, "idea");
-    if (text(entry.idea_test)) idea.append(create("span", "learning-meta", `Ruled out if: ${text(entry.idea_test)}`));
+    if (text(entry.idea_test)) {
+      const test = create("span", "learning-meta");
+      test.append(richText(`Ruled out if: ${text(entry.idea_test)}`));
+      idea.append(test);
+    }
     row.append(idea);
   }
   if (text(entry.idea_formula) && !isNone(entry.idea_formula)) {
-    const formula = create("p", "learning-copy");
-    formula.append(create("strong", "", "Formula"), create("code", "formula", text(entry.idea_formula)));
+    const formula = create("div", "learning-copy");
+    formula.append(create("strong", "", "Formula"), formulaView(text(entry.idea_formula)));
     const verdict = text(item.idea_result?.formula?.verdict);
-    if (verdict) {
-      const badge = create("span", "badge", verdict);
-      if (verdict !== "units ok") badge.dataset.tone = "strong";
-      formula.firstChild.append(badge);
-    }
+    if (verdict) formula.firstChild.append(verdictBadge(verdict));
     row.append(formula);
   }
   if (item.idea_result && text(item.idea_result.summary)) {
     const check = Number.isSafeInteger(item.idea_result.check_id) ? ` · check #${item.idea_result.check_id}` : "";
-    const box = labelled(`Lab check of the idea${check}`, item.idea_result.summary, "advice");
+    const box = create("div", "learning-copy advice");
+    box.append(create("strong", "", `Lab check of the idea${check}`), collapsible(text(item.idea_result.summary), ""));
     const verdict = text(item.idea_result.verdict);
-    if (verdict) {
-      const badge = create("span", "badge", verdict);
-      if (verdict === "ruled out" || verdict === "check failed") badge.dataset.tone = "strong";
-      box.firstChild.append(badge);
-    }
+    if (verdict) box.firstChild.append(verdictBadge(verdict));
     row.append(box);
   }
   const feedback = item.context?.reviewer_feedback;
@@ -1054,12 +1372,35 @@ function renderJournal() {
       ? `${text(result.reason)} Teacher's answer: ${text(result.corrected?.mechanism)} · ${text(result.corrected?.blocker)} · ${text(result.corrected?.stance)}`
       : `Errors: ${text(result.physics_errors)} · Idea: ${text(result.idea_assessment)} · Advice: ${text(result.advice)}`;
     const row = create("li", "");
-    row.append(create("p", "learning-meta", `${check.kind === "ledger" ? "Map entry" : `Journal entry #${check.ref}`} · teacher ${text(check.verdict)}s`),
-      create("p", "", detail));
+    const heading = create("p", "learning-meta", `${check.kind === "ledger" ? "Map entry" : `Journal entry #${check.ref}`}`);
+    heading.append(verdictBadge(`teacher ${text(check.verdict)}s`));
+    heading.lastChild.dataset.tone = check.verdict === "agree" ? "good" : "bad";
+    row.append(heading, collapsible(detail, "small"));
     return row;
   }));
 
   renderOverview(entries, ledger, teacher);
+}
+
+// Long machine-written results are clipped to three lines, with a button to show the rest.
+function collapsible(content, className) {
+  const wrap = create("div", `clamp ${className}`);
+  const body = richParagraph("clamp-body", content);
+  wrap.append(body);
+  if (content.length > 220) {
+    wrap.dataset.open = "false";
+    const toggle = create("button", "link clamp-toggle", "Show details");
+    toggle.type = "button";
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.addEventListener("click", () => {
+      const open = wrap.dataset.open !== "true";
+      wrap.dataset.open = String(open);
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.textContent = open ? "Show less" : "Show details";
+    });
+    wrap.append(toggle);
+  }
+  return wrap;
 }
 
 function ladderView(position, compact = false) {
@@ -1073,8 +1414,25 @@ function ladderView(position, compact = false) {
     cell.dataset.state = step <= level ? "done" : step > 5 ? "people" : "open";
     bar.append(cell);
   }
-  box.append(create("p", "ladder-title", `Step ${level} of 8 · ${text(position.name)}`), bar,
-    create("p", "ladder-status", text(position.status)));
+  // One coloured word says what happened: green worth showing, red stopped, amber known or waiting.
+  // An idea stopped only because it is already known held up against physics, so it is amber, not red.
+  const stopped = text(position.stopped);
+  const known = /\b(well|probably) known\b/i.test(stopped);
+  const outcome = position.worth_showing ? ["good", "worth showing a physicist"]
+    : stopped ? (known ? ["warn", "already known"]
+      : /outside known physics|below the Planck length/i.test(stopped) ? ["warn", "outside known physics"]
+      : /ruled it out|ruled out/i.test(stopped) ? ["bad", "ruled out"] : ["bad", "stopped"])
+    : text(position.waiting) ? ["warn", "waiting"] : ["", ""];
+  box.dataset.outcome = outcome[0] || "open";
+  const title = create("p", "ladder-title", `Step ${level} of 8 · ${text(position.name)}`);
+  if (outcome[1]) {
+    const word = create("span", "badge", outcome[1]);
+    word.dataset.tone = outcome[0];
+    title.append(word);
+  }
+  // The title already says where the idea stopped, so the explanation drops "Stopped at step 2:".
+  const status = text(position.status).replace(/^(Stopped at step \d+|Step \d+ of 8)[^:]*:\s*/i, "");
+  box.append(title, bar, collapsible(status, "ladder-status"));
   if (snapshot?.teacher?.enabled && position.source && Number.isSafeInteger(position.entry)) {
     const queued = list(snapshot?.reports?.pending).some(([source, ref]) => source === position.source && ref === position.entry);
     const button = create("button", "action", queued ? "Report queued…" : "Write an evidence report");
@@ -1096,10 +1454,10 @@ function ladderView(position, compact = false) {
   }
   const gemini = position.judge;
   if (gemini) {
-    box.append(create("p", "learning-meta",
+    box.append(collapsible(
       `Gemini judge${gemini.searched ? " (searched Google)" : ""}: ${gemini.idea_holds === "yes" ? "holds up" : "has a problem"} · ` +
       `${text(gemini.idea_is_known)}. ${text(gemini.reason)}` +
-      (text(gemini.closest_work) ? ` Closest earlier work: ${text(gemini.closest_work)}` : "")));
+      (text(gemini.closest_work) ? ` Closest earlier work: ${text(gemini.closest_work)}` : ""), "learning-meta"));
     const sources = list(gemini.sources).slice(0, 3);
     if (sources.length) {
       const links = create("ul", "rows");
@@ -1108,8 +1466,9 @@ function ladderView(position, compact = false) {
     }
   }
   if (!compact) {
-    box.prepend(create("p", "", text(position.idea)));
-    if (text(position.formula)) box.append(create("code", "formula", text(position.formula)));
+    // The idea, then its formula, then how far it got.
+    if (text(position.formula)) box.prepend(formulaView(text(position.formula)));
+    box.prepend(richParagraph("", position.idea));
   }
   return box;
 }
@@ -1184,8 +1543,8 @@ function renderScout() {
     if (date) { const time = create("time"); setTime(time, date); heading.append(time); }
     row.append(heading, labelled("Idea", entry.idea), labelled("Why it might work", entry.rationale));
     if (text(entry.idea_formula)) {
-      const formula = create("p", "learning-copy");
-      formula.append(create("strong", "", "Formula"), create("code", "formula", text(entry.idea_formula)));
+      const formula = create("div", "learning-copy");
+      formula.append(create("strong", "", "Formula"), formulaView(text(entry.idea_formula)));
       row.append(formula);
     }
     if (item.novelty) {
@@ -1673,16 +2032,14 @@ for (const button of document.querySelectorAll("[data-page], [data-go]")) {
   button.addEventListener("click", () => selectPage(button.dataset.page || button.dataset.go, !!button.dataset.go));
 }
 
+// Light is the designed default; dark is only used when chosen with the toggle.
 function applyTheme(theme) {
-  if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-  else delete document.documentElement.dataset.theme;
+  document.documentElement.dataset.theme = theme === "dark" ? "dark" : "light";
 }
+applyTheme("light");
 try { applyTheme(localStorage.getItem("lab-theme")); } catch { /* Storage can be unavailable. */ }
 element("theme-toggle").addEventListener("click", () => {
-  const dark = document.documentElement.dataset.theme
-    ? document.documentElement.dataset.theme === "dark"
-    : matchMedia("(prefers-color-scheme: dark)").matches;
-  const next = dark ? "light" : "dark";
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   applyTheme(next);
   try { localStorage.setItem("lab-theme", next); } catch { /* Keep the choice for this visit only. */ }
 });
