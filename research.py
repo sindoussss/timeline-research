@@ -51,12 +51,17 @@ IDEA_KNOBS = {"wormhole_qei": "throat_radius_m", "casimir_throat": "throat_radiu
               "no_signal_qubit": "angle_deg", "wormhole_bit": "throat_radius_m", "pctc_bit": "rotation_deg",
               # Past track: time loops general relativity allows without a wormhole, and the wormhole time machine.
               "gott_strings": "string_tension", "kerr_ctc": "spin", "time_machine_horizon": "mouth_speed_c",
+              # Past track: a loophole in an impossibility argument, tested against measurements.
+              "nonlinear_qm": "nonlinearity_hz", "born_rule": "sorkin_kappa",
               # Future track: how to actually build a trip into the future.
               "time_jump_energy": "speed_fraction", "relativistic_rocket": "exhaust_fraction",
               "light_sail": "laser_power_gw", "black_hole_time": "radius_rs"}
 FUTURE_TOOLS_TEXT = (
     'time_jump_energy (energy to reach idea_value times light speed with a one-tonne ship), relativistic_rocket (fuel for a round trip at 0.9c with exhaust at idea_value times light speed), light_sail (a laser of idea_value gigawatts pushing a 1 g sail to 0.2c), black_hole_time (orbit at idea_value event-horizon radii of a supermassive black hole; must be above 1.5, and 3 or more for a stable orbit)')
 PAST_LOOP_TOOLS_TEXT = (
+    "nonlinear_qm (a loophole in no-signalling: a nonlinear term in quantum mechanics of size idea_value in Hz, "
+    "|epsilon|/2 pi hbar, against atomic-spin tests of linearity), born_rule (a loophole in no-signalling: "
+    "third-order interference of idea_value times the two-path interference, against interferometer bounds), "
     "gott_strings (two cosmic strings of tension G*mu/c^2 = idea_value passing each other: how fast they must move "
     "and whether they can be built), kerr_ctc (the time loops inside a black hole of spin idea_value, from 0.01 to "
     "0.999, and whether anything can reach them), time_machine_horizon (a wormhole mouth moving at idea_value times "
@@ -324,6 +329,10 @@ def _journal_text(context):
         "any known physics breaks it; where you can, aim the idea at that assumption. nogo_verdict: holds if no "
         "known physics breaks its assumptions, has a loophole if a specific assumption fails in a regime physics "
         "allows (name it), unclear if the evidence does not decide; none when there is no case_item_this_hour. "
+        "A loophole is only as good as the measurements allow. If you say has a loophole and case_item_this_hour "
+        "lists loophole_tests, set idea_check to the one that tests your loophole and idea_value to the size of the "
+        "departure your loophole needs; the lab checks it against experiments. If it lists none, say in learned "
+        "that this assumption cannot be tested today and why (untestable_because). "
         "evidence_passages are excerpts from the full text of established papers, numbered P1, P2 and so on, each "
         "with its journal and citation count. A passage reports what its authors claim, not settled fact. Reason "
         "from them: base learned and the idea on what they show, and cite each one you use inline as [P1]. Cite "
@@ -720,10 +729,15 @@ class Research:
         the independent checker agreed with."""
         with self.lock:
             rows = self.db.execute("SELECT id, json_extract(entry, '$.nogo_verdict'), "
-                                   "json_extract(context, '$.case_item_this_hour.id') FROM journal "
+                                   "json_extract(context, '$.case_item_this_hour.id'), idea_result FROM journal "
                                    "WHERE json_extract(context, '$.case_item_this_hour.id') IS NOT NULL ORDER BY id").fetchall()
-        return [{"entry": entry_id, "verdict": verdict, "item": item, "checked": entry_id in checked_entries}
-                for entry_id, verdict, item in rows if verdict in NOGO_VERDICTS[:3]]
+        assessments = []
+        for entry_id, verdict, item, result in rows:
+            if verdict in NOGO_VERDICTS[:3]:
+                result = json.loads(result) if result else {}
+                assessments.append({"entry": entry_id, "verdict": verdict, "item": item, "checked": entry_id in checked_entries,
+                                    "result": {key: result.get(key) for key in ("tool", "verdict", "summary")}})
+        return assessments
 
     def journal_track(self):
         """The journal takes the three tracks in turn, one per entry."""
@@ -737,6 +751,8 @@ class Research:
         return new_physics_tool(count)
 
     def save_entry(self, at, entry, context, cycle):
+        if not (context or {}).get("case_item_this_hour") and entry.get("nogo_verdict", "none") != "none":
+            entry = {**entry, "nogo_verdict": "none"}   # Only a past-track entry examines an argument of the case.
         with self.lock, self.db:
             row = self.db.execute("INSERT INTO journal(at,entry,context,cycle) VALUES (?,?,?,?) RETURNING id",
                                   (at, json.dumps(entry), json.dumps(context), cycle)).fetchone()

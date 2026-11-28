@@ -176,6 +176,8 @@ def idea_verdict(tool, data):
             "passes" if data.get("feasible") else "ruled out")
     if tool == "gott_strings":
         return "passes" if data.get("feasible") else "ruled out"
+    if tool in ("nonlinear_qm", "born_rule"):
+        return "bounded" if data.get("allowed") else "ruled out"
     if tool in ("time_jump_energy", "relativistic_rocket", "light_sail", "black_hole_time"):
         return "within reach" if data.get("feasible") else "beyond today"
     return None

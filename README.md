@@ -209,6 +209,17 @@ A pass carries two cautions. The closest gap measured in the table is 0.1 µm, s
 | No buildable Gott time machine (Carroll, Farhi and Guth 1992; Deser, Jackiw and 't Hooft 1992) | Theorem in 2+1-dimensional gravity | Point strings in 2+1 dimensions; an open universe of ordinary matter |
 | Kerr interior unreachable (Poisson and Israel 1990; Dafermos and Luk 2017) | Strong evidence in classical general relativity | Classical gravity with realistic perturbations at the inner horizon |
 
+**A loophole has to face the measurements.** When an entry says an argument has a loophole, it must test the broken assumption where experiments constrain it, and give the size of the departure its loophole needs:
+
+| Argument | Loophole test | Measurements (figures from each abstract) |
+|---|---|---|
+| No-signalling | `nonlinear_qm`: a Weinberg-type nonlinearity, in Hz | Majumder et al. 1990 (²⁰¹Hg): below 3.8 µHz; Walsworth et al. 1990 (H masers): 8.9 µHz; Bollinger et al. 1989 (⁹Be⁺): 4×10⁻²⁷ and Chupp and Hoare 1990 (²¹Ne): 1.6×10⁻²⁶ of the binding energy per nucleon. Polchinski (1991) showed such a nonlinearity lets entanglement signal. |
+| No-signalling | `born_rule`: third-order interference κ | Kauten et al. 2017 (five-path interferometer): more than four orders of magnitude below pairwise interference; Sinha et al. 2010 (three slits): below 10⁻² |
+| Quantum energy inequalities, ANEC | `new_physics_past` | the three Casimir measurements |
+| Gott strings | `gott_strings` | the Planck limit on string tension |
+
+Above the bound the loophole is **closed by measurement**. Below it, it is **open only below a measured bound**: the check reports what that costs, for example at least 4.2×10⁴ s of coherent evolution to build up one radian of nonlinear phase, and the idea stays at step 2, because staying allowed is not the same as sending a bit back. Chronology protection, the Kay–Radzikowski–Wald theorem and the Kerr interior rest on quantum gravity or on regions no observation reaches, so a loophole in them is shown as **untestable today**. The Overview's case table shows each status.
+
 On the other side: Einstein's equations have exact solutions with time loops (Gödel 1949; Morris, Thorne and Yurtsever 1988), and Deutsch (1991) showed quantum mechanics can stay consistent on a loop. One observation is listed: a search for traces of time travellers on the internet found none (Nemiroff and Wilson 2014), weak evidence that says little about physics.
 
 Each past-track journal entry examines one argument in turn. It must state what the argument proves and under which assumptions, name the assumption an escape would need to break, say whether known physics breaks it, aim its idea at that assumption where it can, and give a verdict: **holds**, **has a loophole** (naming it), or **unclear**. The quick checks send back an entry without a verdict; the independent checker treats an unjustified verdict either way as a physics error. The overall answer is never set by a model: it stays *not proven either way* unless an argument is shown to hold with every assumption closed (impossible), or a route survives every argument and an experiment (possible). Most arguments rest on assumptions about quantum gravity, which no one can test yet, which is why the honest answer today is open.

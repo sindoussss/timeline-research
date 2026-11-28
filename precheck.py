@@ -118,9 +118,15 @@ def problems(entry, context=None, failed=()):
                      "of how the loop is made (casimir_throat, warp_wall_qei, gott_strings, kerr_ctc, time_machine_horizon or "
                      "new_physics_past), "
                      "or keep ctc_qubit and accept that the idea stays at step 2.")
-    if context.get("case_item_this_hour") and entry.get("nogo_verdict", "none") == "none":
-        found.append(f"This hour examines \"{context['case_item_this_hour'].get('name')}\": set nogo_verdict to holds, "
+    item = context.get("case_item_this_hour")
+    if item and entry.get("nogo_verdict", "none") == "none":
+        found.append(f"This hour examines \"{item.get('name')}\": set nogo_verdict to holds, "
                      "has a loophole or unclear, and explain it in learned.")
+    tests = list((item or {}).get("loophole_tests") or [])
+    if item and entry.get("nogo_verdict") == "has a loophole" and tests and tool not in tests:
+        found.append(f"You say \"{item.get('name')}\" has a loophole. Test it against measurements: set idea_check to "
+                     f"{' or '.join(tests)} (whichever tests the assumption your loophole breaks) and idea_value to the "
+                     "size of the departure the loophole needs, or give a different verdict.")
     passages = context.get("evidence_passages") or []
     if passages:
         import corpus

@@ -78,6 +78,11 @@ _PATTERNS = {
     "spin": [(rf"(?:spin(?:\s*parameter)?|a\*|a_\*)[^.;]{{0,20}}?(?:=|of|≈|~)?\s*{N}", lambda v, m: v, "")],
 }
 _PATTERNS["angle_deg"] = _PATTERNS["rotation_deg"]
+FREQUENCY_UNITS = {"hz": 1.0, "mhz": 1e-3, "µhz": 1e-6, "μhz": 1e-6, "uhz": 1e-6, "nhz": 1e-9, "khz": 1e3}
+_PATTERNS["nonlinearity_hz"] = [(rf"{N}\s*(?P<u>khz|mhz|µhz|μhz|uhz|nhz|hz)\b",
+                                 lambda v, m: v * FREQUENCY_UNITS[m.group("u").lower()] if m.group("u") != "mHz"
+                                 else v * 1e-3, "Hz")]
+_PATTERNS["sorkin_kappa"] = [(rf"(?:κ|kappa)\s*(?:of\s*|[≈~=<]\s*)+{N}", lambda v, m: v, "")]
 
 
 def stated_inputs(knob, text):

@@ -94,13 +94,45 @@ OBSERVATIONS = (
 )
 
 
+# A loophole is a claim that one assumption fails. Where experiments constrain that assumption, the lab tests
+# the loophole against them; where nothing can be measured today, the case says so instead of counting it.
+LOOPHOLE_TESTS = {
+    "no-signalling": ("nonlinear_qm", "born_rule"),
+    "quantum-inequalities": ("new_physics_past",),
+    "anec": ("new_physics_past",),
+    "gott": ("gott_strings",),
+}
+UNTESTABLE_BECAUSE = {
+    "chronology-protection": "whether quantum gravity stops the growth of vacuum energy cannot be measured today",
+    "krw": "the theorem holds on any fixed classical spacetime; escaping it needs quantum gravity, which no experiment reaches",
+    "kerr-interior": "no observation reaches the inner horizon of a black hole",
+}
+BOUND_VERDICTS = {"ruled out": "closed by measurement", "bounded": "open only below a measured bound",
+                  "passes": "survives the measurements"}
+
+
+def loophole_status(assessment):
+    """What the measurements say about a claimed loophole, or None when no loophole was claimed."""
+    if assessment.get("verdict") != "has a loophole":
+        return None
+    result = assessment.get("result") or {}
+    tests = LOOPHOLE_TESTS.get(assessment["item"], ())
+    if not tests:
+        return {"status": "untestable today", "detail": UNTESTABLE_BECAUSE.get(assessment["item"], "")}
+    if result.get("tool") in tests and result.get("verdict") in BOUND_VERDICTS:
+        return {"status": BOUND_VERDICTS[result["verdict"]], "detail": str(result.get("summary", ""))[:400]}
+    return {"status": "not tested against measurements", "detail": f"Test it with {' or '.join(tests)}."}
+
+
 def item_for(count):
     """The argument a past-track entry examines: the arguments in turn, by how many past entries came before."""
     return AGAINST[count % len(AGAINST)]
 
 
 def prompt_item(item):
-    return {key: item[key] for key in ("id", "name", "claim", "standing", "assumptions", "checks")}
+    return {**{key: item[key] for key in ("id", "name", "claim", "standing", "assumptions", "checks")},
+            "loophole_tests": list(LOOPHOLE_TESTS.get(item["id"], ())),
+            "untestable_because": UNTESTABLE_BECAUSE.get(item["id"], "")}
 
 
 def summary(assessments):
@@ -115,7 +147,8 @@ def summary(assessments):
         mine = latest.get(item["id"])
         rows.append({**{key: item[key] for key in ("id", "name", "claim", "standing", "assumptions", "sources")},
                      "verdict": mine["verdict"] if mine else None, "entry": mine["entry"] if mine else None,
-                     "checked": bool(mine and mine.get("checked")), "history": dict(counts.get(item["id"], {}))})
+                     "checked": bool(mine and mine.get("checked")), "history": dict(counts.get(item["id"], {})),
+                     "loophole": loophole_status(mine) if mine else None})
     holds = [row for row in rows if row["verdict"] == "holds" and row["checked"]]
     loopholes = [row for row in rows if row["verdict"] == "has a loophole" and row["checked"]]
     examined = sum(1 for row in rows if row["verdict"])

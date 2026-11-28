@@ -698,6 +698,95 @@ def _no_signal_qubit(sympy, angle_deg):
     )
 
 
+# Loopholes against measurements. The no-signalling theorem assumes linear quantum mechanics and the Born rule.
+# Breaking either would let entanglement carry a signal (Polchinski 1991 for Weinberg's nonlinear quantum
+# mechanics), so a loophole of that kind has to fit under what experiments allow. Figures are quoted from each
+# paper's abstract.
+NONLINEARITY_MEASUREMENTS = (
+    {"experiment": "Optically pumped 201Hg, spin-3/2 ground state", "bound_hz": 3.8e-6,
+     "quoted": "||epsilon||/2 pi hbar < 3.8 microHz, 2.0e-27 of the binding energy per nucleon",
+     "citation": "Majumder et al. (1990), Physical Review Letters 65, 2931", "doi": "10.1103/PhysRevLett.65.2931"},
+    {"experiment": "Hydrogen masers, atomic spins", "bound_hz": 8.9e-6,
+     "quoted": "limit of 8.9 microHz on a nonlinear correction to the quantum mechanics of atomic spins",
+     "citation": "Walsworth et al. (1990), Physical Review Letters 64, 2599", "doi": "10.1103/PhysRevLett.64.2599"},
+    {"experiment": "9Be+ hyperfine transition", "bound_hz": None,
+     "quoted": "4e-27 of the binding energy per nucleon",
+     "citation": "Bollinger et al. (1989), Physical Review Letters 63, 1031", "doi": "10.1103/PhysRevLett.63.1031"},
+    {"experiment": "Freely precessing 21Ne", "bound_hz": None,
+     "quoted": "1.6e-26 of the binding energy per nucleon",
+     "citation": "Chupp and Hoare (1990), Physical Review Letters 64, 2261", "doi": "10.1103/PhysRevLett.64.2261"},
+)
+BORN_RULE_MEASUREMENTS = (
+    {"experiment": "Stabilised five-path optical interferometer", "bound": 1e-4,
+     "quoted": "higher-order interference more than four orders of magnitude smaller than the pairwise interference",
+     "citation": "Kauten et al. (2017), New Journal of Physics 19, 033017", "doi": "10.1088/1367-2630/aa5d98"},
+    {"experiment": "Three-slit experiment with photons", "bound": 1e-2,
+     "quoted": "three-path interference below 1e-2 of the expected two-path interference",
+     "citation": "Sinha et al. (2010), Science 329, 418", "doi": "10.1126/science.1190545"},
+)
+
+
+def _nonlinear_qm(sympy, nonlinearity_hz):
+    """A Weinberg-type nonlinearity of the given size (as a frequency, |epsilon|/2 pi hbar) against measurements."""
+    f, t = sympy.symbols("f t", positive=True)
+    bound = min(m["bound_hz"] for m in NONLINEARITY_MEASUREMENTS if m["bound_hz"])
+    tightest = next(m for m in NONLINEARITY_MEASUREMENTS if m["bound_hz"] == bound)
+    allowed = nonlinearity_hz <= bound
+    # A nonlinear energy shift epsilon changes a relative phase at the rate 2*pi*f; an effect of order one radian,
+    # enough to read a bit in a few runs, takes t = 1/(2*pi*f). Order of magnitude only.
+    one_radian = sympy.solve(sympy.Eq(2 * sympy.pi * f * t, 1), t)[0]
+    time_needed = float(one_radian.subs(f, nonlinearity_hz))
+    time_at_bound = float(one_radian.subs(f, bound))
+    summary = (f"A nonlinearity of {nonlinearity_hz:.3g} Hz is " + (
+        f"within what measurements allow (below {bound:.2g} Hz, {tightest['citation']}). The loophole stays open "
+        f"only at that size: a nonlinear phase of one radian, enough to read one bit, would take about "
+        f"{time_needed:.3g} s of coherent evolution, and at least {time_at_bound:.3g} s even at the bound. "
+        "Bounded, not closed: it remains to show how the nonlinear phase would reach the past." if allowed else
+        f"{nonlinearity_hz / bound:.3g} times larger than measurements allow ({tightest['citation']}: below "
+        f"{bound:.2g} Hz). Ruled out by experiment."))
+    return _benchmark(
+        "nonlinear_qm",
+        "Loophole test: Weinberg-type nonlinear quantum mechanics, which would let entanglement carry a signal "
+        "(Polchinski 1991), against precision tests of linearity in atomic spins. " + summary,
+        {"nonlinearity_hz": nonlinearity_hz, "bound_hz": bound, "allowed": allowed, "time_for_one_radian_s": time_needed,
+         "time_at_bound_s": time_at_bound, "measurements": [dict(m) for m in NONLINEARITY_MEASUREMENTS],
+         "summary": summary, "reference": "https://doi.org/" + tightest["doi"]},
+        {"bound_is_tightest_frequency": bound == 3.8e-6,
+         "phase_rate_matches": abs(time_needed * 2 * math.pi * nonlinearity_hz - 1) < 1e-9},
+        sympy, "2*pi*f*t = 1 (one radian of nonlinear phase)",
+    )
+
+
+def _born_rule(sympy, sorkin_kappa):
+    """A departure from the Born rule (third-order interference, Sorkin's kappa) against interferometer bounds."""
+    kappa, n = sympy.symbols("kappa N", positive=True)
+    bound = min(m["bound"] for m in BORN_RULE_MEASUREMENTS)
+    tightest = next(m for m in BORN_RULE_MEASUREMENTS if m["bound"] == bound)
+    allowed = sorkin_kappa <= bound
+    # If a signal shifted a detection probability by about kappa, telling it from noise at one standard deviation
+    # takes about 1/kappa^2 runs. Order of magnitude only.
+    runs = sympy.solve(sympy.Eq(kappa * sympy.sqrt(n), 1), n)[0]
+    runs_needed = float(runs.subs(kappa, sorkin_kappa))
+    runs_at_bound = float(runs.subs(kappa, bound))
+    summary = (f"Third-order interference of {sorkin_kappa:.3g} of the two-path interference is " + (
+        f"within what measurements allow (below {bound:.0e}, {tightest['citation']}). The loophole stays open only "
+        f"at that size: if a signal moved a detection probability by about that much, reading one bit would take "
+        f"about {runs_needed:.3g} runs, and at least {runs_at_bound:.3g} even at the bound. Bounded, not closed: it "
+        "remains to show how such a departure would carry information to the past." if allowed else
+        f"{sorkin_kappa / bound:.3g} times larger than measurements allow ({tightest['citation']}: below "
+        f"{bound:.0e}). Ruled out by experiment."))
+    return _benchmark(
+        "born_rule",
+        "Loophole test: a departure from the Born rule, measured as third-order (multi-path) interference, against "
+        "interferometer bounds. " + summary,
+        {"sorkin_kappa": sorkin_kappa, "bound": bound, "allowed": allowed, "runs_per_bit": runs_needed,
+         "runs_at_bound": runs_at_bound, "measurements": [dict(m) for m in BORN_RULE_MEASUREMENTS],
+         "summary": summary, "reference": "https://doi.org/" + tightest["doi"]},
+        {"bound_is_tightest": bound == 1e-4, "runs_scale_as_inverse_square": abs(runs_needed * sorkin_kappa ** 2 - 1) < 1e-6},
+        sympy, "kappa*sqrt(N) = 1 (one standard deviation)",
+    )
+
+
 def _wormhole_bit(sympy, throat_radius_m):
     """Can one photon carrying a bit fit through a throat that quantum energy inequalities allow to stay open?"""
     b, hbar, grav, c = sympy.symbols("b hbar G c", positive=True)
@@ -1609,6 +1698,15 @@ _TOOLS = {
     "no_signal_qubit": (_no_signal_qubit, "One bit through entanglement",
                         "Can Alice's choice of measurement change what Bob sees? (no-signalling theorem)", {
         "angle_deg": _field("Tilt of Alice's measurement", "degrees", min_value=0, max_value=180, step=1, default=45),
+    }),
+    "nonlinear_qm": (_nonlinear_qm, "Loophole: nonlinear quantum mechanics",
+                     "Is a nonlinearity of this size, which would let entanglement signal, allowed by experiments?", {
+        "nonlinearity_hz": _field("Nonlinearity |epsilon|/2 pi hbar", "Hz", min_value=1e-12, max_value=1e3, step=0,
+                                  default=1e-6),
+    }),
+    "born_rule": (_born_rule, "Loophole: a departure from the Born rule",
+                  "Is third-order interference of this size, a departure from the Born rule, allowed by experiments?", {
+        "sorkin_kappa": _field("Third-order interference kappa", "", min_value=1e-9, max_value=1, step=0, default=1e-3),
     }),
     "wormhole_bit": (_wormhole_bit, "One bit through a wormhole",
                      "Can a photon carrying one bit pass through a throat that is allowed to stay open?", {

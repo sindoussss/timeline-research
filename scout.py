@@ -119,7 +119,7 @@ def idea_prompt(context, track="past", aim=None):
         "wormhole_bit (can one photon carrying a bit pass through a throat of radius idea_value metres), pctc_bit "
         "(Lloyd's postselected loop with a rotation of idea_value degrees; a simulation only), "
         + research.PAST_LOOP_TOOLS_TEXT + ", or none with idea_value "
-        "0. Use only these ten past-track calculations. Choose a calculation ONLY if it directly tests your idea's own "
+        "0. Use only these twelve past-track calculations. Choose a calculation ONLY if it directly tests your idea's own "
         "mechanism; a wormhole idea may use wormhole_qei, but an optics idea must use none. "
         "idea_test: what result would rule it out. search_terms: 3 to 8 "
         "words to look for prior work. Do not claim a discovery.\n"

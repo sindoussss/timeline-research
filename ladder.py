@@ -85,6 +85,9 @@ def climb(item, teacher_result, novelty=None, judge=None):
             stopped = "No measurement in the lab's table can test it: " + str(result.get("summary", ""))
         elif tool_verdict == "beyond today":
             stopped = "A lab calculation says it is beyond today's means: " + str(result.get("summary", ""))
+        elif tool_verdict == "bounded":
+            # The loophole fits under the measured bound, but staying allowed is not the same as sending a bit back.
+            stopped = "Measurements leave room for this loophole only below a bound: " + str(result.get("summary", ""))
         elif result.get("tool") in LOOP_ONLY_TOOLS:
             stopped = SIMULATION_TEXT if result.get("tool") == "pctc_bit" else LOOP_ONLY_TEXT
         else:

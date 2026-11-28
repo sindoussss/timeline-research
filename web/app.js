@@ -1827,6 +1827,12 @@ function renderCase() {
       word.dataset.tone = row.verdict === "has a loophole" ? "good" : row.verdict === "holds" ? "bad" : "warn";
       verdict.append(word, create("p", "learning-meta",
         `Journal entry #${row.entry}${row.checked ? " · checker agreed" : " · not yet confirmed by the checker"}`));
+      if (row.loophole) {
+        // A claimed loophole, against what experiments allow.
+        const bound = create("p", "small", `Against measurements: ${text(row.loophole.status)}`);
+        verdict.append(bound);
+        if (text(row.loophole.detail)) verdict.append(collapsible(text(row.loophole.detail), "learning-meta"));
+      }
     } else {
       verdict.append(create("span", "muted small", "Not examined yet"));
     }

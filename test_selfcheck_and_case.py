@@ -65,7 +65,8 @@ class CaseTests(unittest.TestCase):
             self.assertEqual(lab.research.case_item()["id"], case.AGAINST[1]["id"])     # The next argument.
             entry_id = lab.research.last_entry()["id"]
             self.assertEqual(lab.research.case_assessments({entry_id}),
-                             [{"entry": entry_id, "verdict": "unclear", "item": first["id"], "checked": True}])
+                             [{"entry": entry_id, "verdict": "unclear", "item": first["id"], "checked": True,
+                               "result": {"tool": None, "verdict": None, "summary": None}}])
             self.assertEqual(lab.snapshot()["case"]["examined"], 1)
         missing = precheck.problems(json.loads(JOURNAL), {"case_item_this_hour": case.prompt_item(case.AGAINST[0])})
         self.assertTrue(any("nogo_verdict" in problem for problem in missing))
