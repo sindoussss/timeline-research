@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, urlsplit
 import judge
 import ladder
 import precheck
+import reliability_bench
 import report
 import training
 import learning
@@ -50,9 +51,10 @@ GPU_SKIP_SECONDS = 30 * 60
 CYCLE_INTERVAL = 60  # Seconds between scheduled cycles, so paper sites get at most one search set a minute.
 THERMAL_HOLD = "Research is cooling down. The dashboard remains available."
 FOCUS = {
-    "title": "How can we travel in time?",
-    "summary": "Two tracks. The past: can a signal or traveller reach its own past? The future: travel into the "
-               "future is proven by time dilation; find how to actually build a trip that sends a person years ahead.",
+    "title": "Can one bit be received before it was sent?",
+    "summary": "Primary: can a single bit reach its own past, even by a fraction of a second? Future: travel into the "
+               "future is proven by time dilation; find how to build a trip that sends a person years ahead. New "
+               "physics: changes to known laws, tested against real measurements. The tracks share their findings.",
 }
 
 
@@ -148,12 +150,25 @@ def set_keep_awake(on):
 
 def idea_verdict(tool, data):
     """Short outcome of an idea check: what the calculation says about the idea."""
+    if tool in ("wormhole_qei", "wormhole_bit") and data.get("below_planck_length"):
+        return "outside known physics"
     if tool == "wormhole_qei":
         return "passes" if data.get("allowed") else "ruled out"
     if tool in ("casimir_throat", "warp_wall_qei"):
         return "passes" if data.get("feasible") else "ruled out"
     if tool == "ctc_qubit":
         return "consistent" if data.get("classical_consistent") else "quantum-only"
+    if tool == "pctc_bit":
+        return "simulated only"
+    if tool == "no_signal_qubit":
+        return "passes" if data.get("allowed") else "ruled out"
+    if tool == "wormhole_bit":
+        return "passes" if data.get("feasible") else "ruled out"
+    if tool in ("kerr_ctc", "time_machine_horizon"):
+        return "outside known physics" if data.get("outside_known_physics") else (
+            "passes" if data.get("feasible") else "ruled out")
+    if tool == "gott_strings":
+        return "passes" if data.get("feasible") else "ruled out"
     if tool in ("time_jump_energy", "relativistic_rocket", "light_sail", "black_hole_time"):
         return "within reach" if data.get("feasible") else "beyond today"
     return None
@@ -306,7 +321,9 @@ class Lab:
         self.research = research.Research(self.db, self.lock)
         self.teacher = teacher.Teacher(self.db, self.lock, self.directory, self.research)
         self.training = None      # Summary of the saved Qwen training examples; rebuilt with the journal export.
+        self.novelty_after = 0.0  # Back-off for the prior-work search after an error.
         self.scout = scout.Scout(self.db, self.lock, self.teacher, self.research)
+        self.bench = reliability_bench.Bench(self.db, self.lock)   # Weekly hidden-answer test of the writer.
         self.judge = judge.Judge(self.db, self.lock, self.directory)
         self.reports = report.Reports(self.db, self.lock, self.directory)
         self.journal_path = self.notebook.with_name("lab-journal.md")
@@ -848,6 +865,7 @@ class Lab:
                 "openalex": openalex_status(), "lab_health": self.health_report(),
                 "teacher": self.teacher.summary(), "scout": self.scout.summary(), "judge": self.judge.summary(),
                 "training": self.training,
+                "reliability": self.bench.summary(),
                 "reports": {"items": self.reports.list(), "pending": self.reports.pending(), "status": self.reports.status},
                 "knowledge": {
                     "journal": self.db.execute("SELECT count(*) FROM journal").fetchone()[0],
@@ -911,6 +929,11 @@ class Lab:
         return True, message
 
     def start(self):
+        from experiments import tool_digest
+
+        # A dead end is only as good as the check that made it: drop those whose check code has since changed.
+        if retired := self.research.retire_stale_memories(tool_digest):
+            self.event("system", f"Retired {retired} dead end(s) because the check that produced them has changed.")
         self._export_or_report()
         self._export_journal()
         self.worker = threading.Thread(target=self._loop, name="research", daemon=True)
@@ -1079,6 +1102,10 @@ class Lab:
             return True
         if not self.paused and not busy and self.judge.due() and self._judge_step():
             return True
+        if not self.paused and not busy and self.teacher.enabled and self._novelty_step():
+            return True
+        if not self.paused and self.teacher.enabled and self.bench.due():
+            self._start_bench()   # Runs in the background on the network only; the tick carries on.
         if not self.paused and not busy and self.teacher.enabled and self._report_step():
             return True
         # Reviews and research jobs (map, journal) take turns on the GPU so neither starves.
@@ -1127,7 +1154,7 @@ class Lab:
                 raise RuntimeError(str(error)) from None
             return research.parse_journal(research.clip_journal(raw))
 
-        entry, note = precheck.check_and_fix(entry, rewrite, context=context)
+        entry, note = precheck.check_and_fix(entry, rewrite, context=context, failed=self._failed_ideas())
         context["written_by"] = self.teacher.model
         if note:
             context["draft_check"] = note
@@ -1169,18 +1196,20 @@ class Lab:
             if self.paused or (busy := self._claim_gpu()):
                 return False
 
+        failed = self._failed_ideas() if context else []
+
         def prepare():
             if context:
                 def write(text, stop):
                     # Check and fix inside the GPU job, so the guards also cover Qwen's second run.
-                    raw = research.run_model(text, stop, research.JOURNAL_SCHEMA, 480, research.QWEN_JOURNAL_CTX)
+                    raw = research.run_model(text, stop, research.JOURNAL_SCHEMA, 640, research.QWEN_JOURNAL_CTX)
                     try:
                         draft = research.parse_journal(raw)
                     except ValueError:
                         return raw
                     entry, note = precheck.check_and_fix(draft, lambda current, found: research.parse_journal(
                         research.run_model(precheck.fix_prompt(context, current, found), stop, research.JOURNAL_SCHEMA,
-                                           480, research.QWEN_JOURNAL_CTX)), context=context)
+                                           640, research.QWEN_JOURNAL_CTX)), context=context, failed=failed)
                     if note:
                         context["draft_check"] = note
                     return json.dumps(entry)
@@ -1250,6 +1279,58 @@ class Lab:
                              origin={"scout_idea": saved["id"]})
         self._note_ladder()
 
+    def _novelty_step(self):
+        """Search earlier papers for one journal idea at step 3 or higher, so step 5 rests on real sources."""
+        from papers import search_arxiv
+        from teacher import TeacherError
+
+        if time.time() < self.novelty_after:
+            return False
+        entries = {item["id"]: item for item in self.research.entries(30)}
+        position = next((p for p in self.ladders() if p["source"] == "journal" and p["level"] >= 3 and not p.get("novelty")
+                         and p["entry"] in entries and not entries[p["entry"]].get("novelty")), None)
+        if not position:
+            return False
+        entry = entries[position["entry"]]["entry"]
+        words = re.findall(r"[A-Za-z][A-Za-z-]{3,}", entry["idea"])
+        terms = " ".join(dict.fromkeys(w.lower() for w in words))[:120]
+        related = self.scout._related(terms, search_arxiv)
+        try:
+            raw, _ = self.teacher._call(
+                scout.novelty_prompt(entry["idea"] + " " + str(entry.get("idea_formula", "")),
+                                     [{key: p[key] for key in ("title", "year", "abstract")} for p in related]),
+                scout.NOVELTY_SCHEMA, "novelty_check", model=self.teacher.checker_for(self.teacher.model))
+            novelty = scout.parse_novelty(raw)
+        except (TeacherError, ValueError) as error:
+            self.novelty_after = time.time() + 15 * 60
+            self.event("guard", f"The search of earlier papers for journal entry #{position['entry']} paused: {error}")
+            return False
+        novelty.update(papers_searched=len(related), related=[p["title"] for p in related][:5])
+        self.research.save_novelty(position["entry"], novelty)
+        self.event("review", f"Searched {len(related)} earlier papers for the idea in journal entry #{position['entry']}: "
+                             f"{novelty['idea_is_known']} (closest: {novelty.get('closest_work', '')[:120]}).")
+        self._note_ladder()
+        return True
+
+    def _start_bench(self):
+        """Weekly hidden-answer test of the writer, with and without the lab's memory."""
+        def ask(text):
+            return self.teacher._call(text, reliability_bench.ANSWER_SCHEMA, "reliability_test", max_tokens=1500)[0]
+
+        def done(result, previous):
+            line = (f"Reliability test: {result['score_with']:.0%} with the lab's memory, {result['score_without']:.0%} "
+                    f"without (derive {result['by_kind']['derive']['without']:.0%}, compute "
+                    f"{result['by_kind']['compute']['without']:.0%}, detect {result['by_kind']['detect']['without']:.0%}, "
+                    f"judge {result['by_kind']['judge']['without']:.0%}, evidence {result['by_kind']['evidence']['without']:.0%}).")
+            # Contamination guard: if memory makes answers clearly worse, drop the advice learned since the last test.
+            if result["score_with"] < result["score_without"] - reliability_bench.CONTAMINATION_MARGIN:
+                retired = self.research.retire_advice_since(previous["at"] if previous else "")
+                line += f" Memory made answers worse, so {retired} piece(s) of recent teacher advice were retired."
+            self.event("review", line)
+
+        self.event("review", "Started the weekly reliability test of the writer (hidden answers, with and without memory).")
+        self.bench.start(ask, lambda: self.research.memory_block(count_use=False), done, timestamp())
+
     def _run_idea_check(self, saved, store=None, label=None, origin=None):
         """Run the calculation and the formula check chosen for an idea, and attach the outcome."""
         store = store or self.research
@@ -1278,6 +1359,8 @@ class Lab:
                            "summary": f"The lab could not run this check: {result['message']}"}
         if has_formula:
             outcome["formula"] = self._check_formula(formula, origin)
+            if outcome["formula"].get("verdict") == "units ok":
+                outcome["derivation"] = self._check_derivation(outcome["formula"]["formula"], entry, origin)
             if not has_tool:
                 outcome.update(status=outcome["formula"]["status"], verdict=outcome["formula"]["verdict"],
                                summary=outcome["formula"]["summary"])
@@ -1289,7 +1372,12 @@ class Lab:
         blocked = outcome.get("verdict") in ("ruled out", "beyond today")
         if blocked or outcome.get("formula", {}).get("verdict") == "ruled out":
             reason = outcome["summary"] if blocked else outcome.get("formula", {}).get("summary")
-            self.research.add_memory("dead end", f"{idea} Ruled out: {reason}", label, timestamp())
+            from experiments import tool_digest
+
+            tool_name = "formula_check" if not blocked else outcome.get("tool")
+            check_id = outcome.get("check_id") if blocked else outcome.get("formula", {}).get("check_id")
+            self.research.add_memory("dead end", f"{idea} Ruled out: {reason}", label, timestamp(), tool=tool_name,
+                                     check_id=check_id, digest=tool_digest(tool_name))
         self.event("test", f"Tested the idea from {label}: {outcome['summary']}")
         self._export_journal()
         return outcome
@@ -1337,6 +1425,23 @@ class Lab:
         return {"formula": data.get("formula", formula), "status": result["status"], "check_id": check_id,
                 "verdict": data.get("verdict", "ruled out"), "scaling": data.get("scaling", {}), "summary": summary}
 
+    def _failed_ideas(self, limit=200):
+        """Journal and scout ideas whose calculation failed on physics grounds, for the repeat check."""
+        return precheck.failed_ideas(self.research.entries(limit) + self.scout.entries(limit))
+
+    def _check_derivation(self, formula, entry, origin):
+        """Check the idea's short derivation and limit in the sandbox and save it in the calculation log."""
+        from experiments import run_derivation_steps
+
+        result = run_derivation_steps(formula, entry.get("idea_derivation"), entry.get("idea_limit"))
+        data = result.get("data", {})
+        summary = text_or(data.get("summary"), result["detail"])
+        check_id = self.record_cycle({"name": "derivation_steps", "status": result["status"], "data": data}, summary,
+                                     {"inputs": {"formula": formula, "derivation": entry.get("idea_derivation"),
+                                                 "limit": entry.get("idea_limit")}, "result": data, **origin}, manual=True)
+        return {"status": result["status"], "check_id": check_id, "verdict": data.get("verdict", "does not follow"),
+                "summary": summary}
+
     def _ladder_items(self, limit=30):
         """(item, teacher verdict, prior-work search, Gemini verdict) for journal ideas and scout ideas."""
         journal_checks, scout_checks = self.teacher.journal_results("journal"), self.teacher.journal_results("scout")
@@ -1345,7 +1450,7 @@ class Lab:
         def gemini(source, item_id):
             return verdicts.get((source, item_id), {"pending": True}) if self.judge.enabled else None
 
-        items = [(item, journal_checks.get(item["id"]), None, gemini("journal", item["id"]))
+        items = [(item, journal_checks.get(item["id"]), item.get("novelty"), gemini("journal", item["id"]))
                  for item in self.research.entries(limit)]
         items += [(item, scout_checks.get(item["id"]), item["novelty"], gemini("scout", item["id"]))
                   for item in self.scout.entries(limit)]

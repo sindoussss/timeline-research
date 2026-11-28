@@ -331,6 +331,98 @@ _SOLAR_MASS_KG = 1.989e30
 _G_EARTH = 9.81
 
 
+# Time loops that general relativity allows without a wormhole, and what stops each one. These are the routes
+# physicists argue about; each check reports the published obstacle and the lab's own arithmetic.
+_GOTT_BOUND = 1.5e-7        # Planck 2013 (A&A 571, A25): G*mu/c^2 below 1.5e-7 for Nambu-Goto strings.
+_THORNE_SPIN = 0.998        # Thorne (1974): accretion spins a black hole up to about a* = 0.998.
+
+
+def _gott_strings(sympy, string_tension):
+    """Gott's time machine: two cosmic strings passing each other fast enough make a closed timelike curve."""
+    x, gamma = sympy.symbols("x gamma", positive=True)            # x = G*mu/c^2
+    needed = 1 / sympy.sin(4 * sympy.pi * x)                       # Gott (1991): gamma * sin(4 pi G mu / c^2) > 1
+    gamma_value = float(needed.subs(x, string_tension))
+    speed = math.sqrt(1 - 1 / gamma_value**2)
+    observed = float(needed.subs(x, _GOTT_BOUND))
+    allowed = string_tension <= _GOTT_BOUND
+    summary = (f"Two strings with G*mu/c^2 = {string_tension:.3g} (each removes an angle of {_sci(8 * math.pi * string_tension)} "
+               f"radians from space) make a time loop only if each moves with Lorentz factor above {_sci(gamma_value)} "
+               f"({speed:.12g} of light speed). "
+               + ("" if allowed else f"Strings that heavy are excluded by the cosmic microwave background, which allows "
+                                     f"G*mu/c^2 up to {_GOTT_BOUND:.2g}. ")
+               + f"At the heaviest tension the microwave background allows ({_GOTT_BOUND:.2g}) they would need a "
+               f"Lorentz factor of {_sci(observed)}. Worse, a pair moving that fast has "
+               "a total momentum faster than light (Carroll, Farhi and Guth 1992; Deser, Jackiw and 't Hooft 1992): it "
+               "cannot be built from any matter that moves slower than light, and in a closed universe it collapses "
+               "before the loop forms. Ruled out as a way to build a time machine.")
+    return _benchmark(
+        "gott_strings",
+        "Gott (1991) cosmic-string time machine, with the obstacle found by Carroll, Farhi and Guth (1992). " + summary,
+        {"string_tension": string_tension, "lorentz_factor_needed": gamma_value, "speed_needed_c": speed,
+         "observational_bound": _GOTT_BOUND, "lorentz_factor_at_bound": observed, "tension_allowed": allowed,
+         "tachyonic_pair": True, "feasible": False, "summary": summary,
+         "reference": "https://doi.org/10.1103/PhysRevLett.66.1126"},
+        {"light_strings_need_ultra_relativistic_speed": sympy.limit(needed * 4 * sympy.pi * x, x, 0) == 1,
+         "eighth_tension_needs_any_speed": sympy.simplify(needed.subs(x, sympy.Rational(1, 8)) - 1) == 0},
+        sympy, "gamma > 1/sin(4*pi*G*mu/c^2)",
+    )
+
+
+def _kerr_ctc(sympy, spin):
+    """Where a spinning black hole has closed timelike curves, and what lies in the way."""
+    r, a = sympy.symbols("r a", real=True)                        # units of G*M/c^2
+    outer, inner = 1 + sympy.sqrt(1 - a**2), 1 - sympy.sqrt(1 - a**2)
+    boundary = r**3 + a**2 * r + 2 * a**2                         # g_phiphi * r in the equatorial plane
+    roots = [float(root) for root in sympy.Poly(boundary.subs(a, sympy.nsimplify(spin)), r).nroots()
+             if abs(sympy.im(root)) < 1e-12]
+    edge = min(roots)
+    r_out, r_in = float(outer.subs(a, spin)), float(inner.subs(a, spin))
+    reachable_spin = spin <= _THORNE_SPIN
+    summary = (f"For spin a* = {spin:g}, closed timelike curves exist only at negative radius, between r = {edge:.4g} "
+               f"and 0 (in units of GM/c^2), through the ring singularity and behind both horizons "
+               f"(outer {r_out:.4g}, inner {r_in:.4g}). To reach them a traveller must cross the inner horizon. In a "
+               "real black hole, infalling radiation makes the mass there grow without limit (mass inflation, Poisson "
+               "and Israel 1990), and beyond it Einstein's equations no longer decide what spacetime does (Dafermos "
+               "and Luk 2017). " + ("" if reachable_spin else f"Spin above {_THORNE_SPIN} is also more than accretion "
+                                                             "can reach (Thorne 1974). ")
+               + "So the time loops lie outside known physics, and nothing can come back out to use them.")
+    return _benchmark(
+        "kerr_ctc",
+        "Closed timelike curves inside a Kerr black hole (equatorial plane, Boyer-Lindquist radius). " + summary,
+        {"spin": spin, "ctc_edge_radius": edge, "outer_horizon": r_out, "inner_horizon": r_in,
+         "reachable_spin": reachable_spin, "outside_known_physics": True, "feasible": False, "summary": summary,
+         "reference": "https://doi.org/10.1103/PhysRevD.41.1796"},
+        {"horizons_multiply_to_spin_squared": sympy.simplify(outer * inner - a**2) == 0,
+         "loops_need_negative_radius": edge < 0,
+         "loops_shrink_without_spin": sympy.limit(sympy.cbrt(2 * a**2), a, 0) == 0},
+        sympy, "g_phiphi = r^2 + a^2 + 2 M a^2 / r < 0",
+    )
+
+
+def _time_machine_horizon(sympy, mouth_speed_c):
+    """A wormhole becomes a time machine once one mouth has aged less than light takes to cross the gap."""
+    v, gap, trip = sympy.symbols("v D T", positive=True)          # v in units of c, D the mouths' gap in light-seconds
+    offset = trip * (1 - sympy.sqrt(1 - v**2))                      # twin-paradox lag of the moving mouth
+    needed = sympy.solve(sympy.Eq(offset, gap), trip)[0]
+    trip_s = float(needed.subs({v: mouth_speed_c, gap: 1 / _C}))  # mouths 1 m apart
+    summary = (f"If one mouth of a wormhole travels out and back at {mouth_speed_c:g}c, its clock falls behind. With "
+               f"the mouths 1 m apart, a time machine forms once the trip has lasted {_sci(trip_s)} s, when the lag "
+               "reaches the light-crossing time of the gap (Morris, Thorne and Yurtsever 1988). Just before that, light "
+               "and vacuum fluctuations can loop through the wormhole again and again, and the calculated energy "
+               "density grows without limit (Kim and Thorne 1991; Hawking 1992, chronology protection). Whether "
+               "quantum gravity stops it or lets the machine form is not known, and the throat itself still needs the "
+               "negative energy that quantum energy limits forbid above the Planck length. Outside known physics.")
+    return _benchmark(
+        "time_machine_horizon",
+        "Wormhole time machine and the chronology horizon. " + summary,
+        {"mouth_speed_c": mouth_speed_c, "trip_needed_s": trip_s, "gap_m": 1.0, "outside_known_physics": True,
+         "feasible": False, "summary": summary, "reference": "https://doi.org/10.1103/PhysRevD.43.3929"},
+        {"no_lag_without_motion": sympy.limit(offset, v, 0) == 0,
+         "light_speed_trip_equals_gap": sympy.limit(needed, v, 1) == gap},
+        sympy, "T (1 - sqrt(1 - v^2/c^2)) = D/c",
+    )
+
+
 def _time_jump_energy(sympy, speed_fraction, ship_mass_t):
     """Kinetic energy to reach a speed, and how much faster Earth's clock runs than the ship's."""
     beta, mass, c = sympy.symbols("beta m c", positive=True)
@@ -437,6 +529,15 @@ def _sci(value):
     return f"{value:.3g}"
 
 
+def _planck_note(throat_radius_m):
+    """Below the Planck length, general relativity with quantum fields on curved spacetime is not trusted, so neither
+    a pass nor a fail from those formulas means anything there."""
+    if throat_radius_m >= _PLANCK_LENGTH:
+        return ""
+    return (f"A {_sci(throat_radius_m)} m throat is smaller than the Planck length ({_sci(_PLANCK_LENGTH)} m), "
+            "where no tested physics applies, so this result is outside known physics rather than a verdict. ")
+
+
 def _wormhole_qei(sympy, throat_radius_m):
     """Ford–Roman argument: how long the throat's negative energy may last versus the light-crossing time."""
     b, hbar, grav, c = sympy.symbols("b hbar G c", positive=True)
@@ -448,7 +549,8 @@ def _wormhole_qei(sympy, throat_radius_m):
     rho_value, tau_value, ratio_value = (float(expr.subs(values)) for expr in (rho, tau, ratio))
     boundary_m = float(boundary.subs(values))
     allowed = ratio_value >= 1
-    summary = (f"A {_sci(throat_radius_m)} m throat needs negative energy density {_sci(rho_value)} J/m³. "
+    note = _planck_note(throat_radius_m)
+    summary = note + (f"A {_sci(throat_radius_m)} m throat needs negative energy density {_sci(rho_value)} J/m³. "
                f"Quantum energy inequalities let that last about {_sci(tau_value)} s, "
                f"{_sci(ratio_value)} times the light-crossing time. "
                + ("The bound is satisfied." if allowed else "The bound is violated: the throat cannot stay open.")
@@ -459,6 +561,7 @@ def _wormhole_qei(sympy, throat_radius_m):
         "using the flat-spacetime quantum energy inequality for a massless scalar field. " + summary,
         {"throat_radius_m": throat_radius_m, "energy_density_j_m3": rho_value, "max_duration_s": tau_value,
          "crossing_time_s": throat_radius_m / _C, "ratio": ratio_value, "allowed": allowed,
+         "below_planck_length": bool(note),
          "boundary_radius_m": boundary_m, "summary": summary,
          "reference": "https://doi.org/10.1103/PhysRevD.53.5496"},
         {"ratio_scales_as_inverse_root_b": sympy.simplify(sympy.diff(sympy.log(ratio), b) * b + sympy.Rational(1, 2)) == 0,
@@ -477,17 +580,27 @@ def _casimir_throat(sympy, throat_radius_m):
     gap_m = float(gap.subs(values))
     smallest_throat = float(sympy.solve(sympy.Eq(gap, _ATOMIC_SPACING_M), b)[0].subs(values))
     mass_scale_kg = throat_radius_m * _C**2 / (2 * _G)
-    feasible = gap_m >= _ATOMIC_SPACING_M
+    gap_ok = gap_m >= _ATOMIC_SPACING_M
+    # Matching the energy density is not enough: quantum energy inequalities (Ford and Roman 1996) must also let
+    # that negative energy last as long as light takes to cross the throat. Only sub-Planck throats manage that.
+    duration = (3 * hbar / (32 * sympy.pi**2 * c**3 * needed)) ** sympy.Rational(1, 4)
+    qei_ratio = float(sympy.simplify(duration / (b / c)).subs(values))
+    qei_ok = qei_ratio >= 1
+    feasible = gap_ok and qei_ok
     summary = (f"Casimir plates would need a gap of {_sci(gap_m)} m to match the negative energy density of a "
                f"{_sci(throat_radius_m)} m throat, {_sci(gap_m / _ATOMIC_SPACING_M)} times an atomic spacing. "
-               + ("That gap is physically possible." if feasible else "That is closer than atoms allow.")
-               + f" Throats above {_sci(smallest_throat)} m need gaps of at least one atom, but the exotic mass "
-               f"scale b·c²/2G grows with size ({_sci(mass_scale_kg)} kg here).")
+               + ("That gap is physically possible." if gap_ok else "That is closer than atoms allow.")
+               + f" Quantum energy inequalities let that negative energy last {_sci(qei_ratio)} times the "
+               "light-crossing time, " + ("enough." if qei_ok else "so the throat cannot stay open.")
+               + f" Plates an atom apart need a throat above {_sci(smallest_throat)} m, but the quantum limit allows "
+               "only throats below about half a Planck length, so no throat satisfies both. The exotic mass scale "
+               f"b·c²/2G is {_sci(mass_scale_kg)} kg here.")
     return _benchmark(
         "casimir_throat",
         "Order-of-magnitude comparison of ideal parallel-plate Casimir energy density with the negative energy "
         "density at a zero-tidal-force throat. " + summary,
-        {"throat_radius_m": throat_radius_m, "plate_gap_m": gap_m, "feasible": feasible,
+        {"throat_radius_m": throat_radius_m, "plate_gap_m": gap_m, "gap_ok": gap_ok, "qei_ratio": qei_ratio,
+         "qei_ok": qei_ok, "feasible": feasible,
          "smallest_throat_for_atomic_gap_m": smallest_throat, "mass_scale_kg": mass_scale_kg, "summary": summary,
          "reference": "https://doi.org/10.1119/1.15620"},
         {"gap_scales_as_root_b": sympy.simplify(sympy.diff(sympy.log(gap), b) * b - sympy.Rational(1, 2)) == 0,
@@ -540,6 +653,121 @@ def _warp_wall_qei(sympy, bubble_speed_c):
          "reference": "https://doi.org/10.1088/0264-9381/14/7/011"},
         {"linear_in_speed": sympy.diff(thickness, v) == 100 * lp},
         sympy, "wall <= 100 v l_P",
+    )
+
+
+# Backward information transfer: can one bit be received before it is sent? These checks separate three
+# different things: what standard quantum mechanics allows (no signalling), what a physical channel through a
+# wormhole would need, and what a model of time loops predicts when it is only simulated.
+
+def _no_signal_qubit(sympy, angle_deg):
+    """Bob's statistics on half of a Bell pair, for two measurement choices by Alice (no-signalling theorem)."""
+    theta = sympy.pi * sympy.Rational(angle_deg) / 180 if float(angle_deg).is_integer() else sympy.Float(angle_deg) * sympy.pi / 180
+    ket0, ket1 = sympy.Matrix([1, 0]), sympy.Matrix([0, 1])
+    bell = (sympy.kronecker_product(ket0, ket0) + sympy.kronecker_product(ket1, ket1)) / sympy.sqrt(2)
+    rho = bell * bell.H
+
+    def bob_after(basis):
+        # Alice measures in `basis` and does not tell Bob the outcome: average over her results.
+        total = sympy.zeros(4, 4)
+        for vector in basis:
+            projector = sympy.kronecker_product(vector * vector.H, sympy.eye(2))
+            total += projector * rho * projector
+        return sympy.Matrix(2, 2, lambda i, j: total[i, j] + total[2 + i, 2 + j])   # trace out Alice
+
+    z_basis = (ket0, ket1)
+    tilted = (sympy.cos(theta / 2) * ket0 + sympy.sin(theta / 2) * ket1, -sympy.sin(theta / 2) * ket0 + sympy.cos(theta / 2) * ket1)
+    bob_z, bob_tilted = bob_after(z_basis), sympy.simplify(bob_after(tilted))
+    signal = float(abs(sympy.N(bob_z[0, 0] - bob_tilted[0, 0])))
+    allowed = signal > 1e-12
+    summary = (f"Alice measures her half of an entangled pair either straight or tilted by {angle_deg:g}°. Bob sees "
+               f"0 with probability {float(sympy.N(bob_z[0, 0])):.3g} in both cases, so the difference he could read is "
+               f"{signal:.3g}. " + ("A signal would exist." if allowed else
+               "No information reaches Bob, in the future or the past: entanglement alone cannot carry a bit "
+               "(the no-signalling theorem). An idea needs something beyond standard quantum mechanics."))
+    return _benchmark(
+        "no_signal_qubit",
+        "No-signalling check (Ghirardi, Rimini and Weber 1980) for a Bell pair: Bob's reduced state does not depend "
+        "on Alice's measurement choice. " + summary,
+        {"angle_deg": angle_deg, "bob_p0_straight": float(sympy.N(bob_z[0, 0])),
+         "bob_p0_tilted": float(sympy.N(bob_tilted[0, 0])), "signal": signal, "allowed": allowed, "summary": summary,
+         "reference": "https://doi.org/10.1007/BF02817189"},
+        {"bob_state_is_maximally_mixed": sympy.simplify(bob_tilted - sympy.eye(2) / 2) == sympy.zeros(2, 2),
+         "choice_independent": sympy.simplify(bob_z - bob_tilted) == sympy.zeros(2, 2)},
+        sympy, "rho_B = Tr_A[sum_k (P_k x I) rho (P_k x I)] = I/2",
+    )
+
+
+def _wormhole_bit(sympy, throat_radius_m):
+    """Can one photon carrying a bit fit through a throat that quantum energy inequalities allow to stay open?"""
+    b, hbar, grav, c = sympy.symbols("b hbar G c", positive=True)
+    rho = c**4 / (8 * sympy.pi * grav * b**2)
+    ratio = sympy.simplify((3 * hbar / (32 * sympy.pi**2 * c**3 * rho)) ** sympy.Rational(1, 4) / (b / c))
+    energy = 2 * sympy.pi * hbar * c / (2 * b)           # photon whose wavelength fits the throat diameter 2b
+    horizon = 2 * grav * energy / c**4                   # Schwarzschild radius of that energy
+    qei_edge = sympy.sqrt(3 * hbar * grav / (4 * sympy.pi * c**3))
+    fit_edge = sympy.sqrt(2 * sympy.pi * hbar * grav / c**3)
+    values = {hbar: _HBAR, grav: _G, c: _C, b: throat_radius_m}
+    ratio_value, energy_j, horizon_m = (float(expr.subs(values)) for expr in (ratio, energy, horizon))
+    qei_ok, fits = ratio_value >= 1, horizon_m < throat_radius_m
+    feasible = qei_ok and fits
+    qei_m, fit_m = float(qei_edge.subs(values)), float(fit_edge.subs(values))
+    note = _planck_note(throat_radius_m)
+    below_planck = bool(note)
+    summary = note + (f"To send one bit through a {_sci(throat_radius_m)} m throat, a photon must fit through it, which takes "
+               f"at least {_sci(energy_j)} J. That energy has a Schwarzschild radius of {_sci(horizon_m)} m, "
+               + ("smaller than the throat. " if fits else "larger than the throat, so the bit would collapse into a black hole. ")
+               + ("Quantum energy inequalities let the throat stay open. " if qei_ok else
+                  "Quantum energy inequalities do not let the throat stay open long enough. ")
+               + f"The throat must be below {_sci(qei_m)} m to stay open and above {_sci(fit_m)} m for the photon, so "
+               "no size satisfies both in this order-of-magnitude argument.")
+    feasible = feasible and not below_planck
+    return _benchmark(
+        "wormhole_bit",
+        "One-bit channel through a zero-tidal-force throat: Ford and Roman's bound against the size of a photon that "
+        "fits through it. Even an open throat sends the bit to the past only if its mouths have a time offset "
+        "(Morris, Thorne and Yurtsever 1988). " + summary,
+        {"throat_radius_m": throat_radius_m, "qei_ratio": ratio_value, "carrier_energy_j": energy_j,
+         "carrier_horizon_m": horizon_m, "throat_open": qei_ok, "bit_fits": fits, "feasible": feasible,
+         "below_planck_length": below_planck, "planck_length_m": _PLANCK_LENGTH, "open_below_m": qei_m, "fits_above_m": fit_m, "summary": summary,
+         "reference": "https://doi.org/10.1103/PhysRevLett.61.1446"},
+        {"no_overlap": sympy.simplify(fit_edge**2 / qei_edge**2 - sympy.Rational(8, 3) * sympy.pi**2) == 0,
+         "horizon_scales_as_inverse_b": sympy.simplify(sympy.diff(sympy.log(horizon), b) * b + 1) == 0},
+        sympy, "open: b < sqrt(3 hbar G/(4 pi c^3)); fits: b > sqrt(2 pi hbar G/c^3)",
+    )
+
+
+def _pctc_bit(sympy, rotation_deg):
+    """Lloyd's postselected time loop (P-CTC): a bit enters the loop later and leaves it earlier. A model, simulated."""
+    theta = sympy.pi * sympy.Rational(rotation_deg) / 180 if float(rotation_deg).is_integer() else sympy.Float(rotation_deg) * sympy.pi / 180
+    rotation = sympy.Matrix([[sympy.cos(theta / 2), -sympy.I * sympy.sin(theta / 2)],
+                             [-sympy.I * sympy.sin(theta / 2), sympy.cos(theta / 2)]])
+    swap = sympy.Matrix([[1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0], [0, 0, 0, 1]])
+    unitary = sympy.kronecker_product(sympy.eye(2), rotation) * swap        # (system, loop)
+    # P-CTC: the effective operator on the system is the partial trace of U over the loop qubit.
+    effective = sympy.Matrix(2, 2, lambda i, j: sum(unitary[2 * i + k, 2 * j + k] for k in range(2)))
+    fidelities, weights = [], []
+    for bit in (0, 1):
+        ket = sympy.Matrix([1 - bit, bit])
+        out = effective * ket
+        norm = sympy.simplify((out.H * out)[0])
+        fidelities.append(float(sympy.N(sympy.Abs(out[bit]) ** 2 / norm)))
+        weights.append(float(sympy.N(norm / 4)))          # teleportation-based simulation keeps 1 run in 4 per unit norm
+    fidelity, success = min(fidelities), min(weights)
+    summary = (f"In Lloyd's postselected time-loop model, a bit put into the loop later comes out earlier and is read "
+               f"correctly with probability {fidelity:.3g} after a {rotation_deg:g}° rotation. A laboratory version "
+               f"keeps only the runs where a later measurement succeeds ({success:.3g} of them), and those runs are "
+               "chosen after both times have passed. This is a simulation of the model: no information is received "
+               "before it is sent.")
+    return _benchmark(
+        "pctc_bit",
+        "Postselected closed timelike curve (Lloyd et al. 2011): effective operator C = Tr_loop[U] for a swap into "
+        "the loop and a rotation inside it. " + summary,
+        {"rotation_deg": rotation_deg, "bit_fidelity": fidelity, "simulation_success": success,
+         "simulated_only": True, "summary": summary, "reference": "https://doi.org/10.1103/PhysRevLett.106.040403"},
+        {"effective_is_loop_rotation": sympy.simplify(effective - rotation) == sympy.zeros(2, 2),
+         "unitary": sympy.simplify(unitary * unitary.H - sympy.eye(4)) == sympy.zeros(4, 4)},
+        sympy, "C = Tr_loop[(I x R) SWAP] = R",
     )
 
 
@@ -633,6 +861,43 @@ def _units(dim):
     return " ".join(parts) or "no units"
 
 
+# The lab's own formulas for quantities that ideas often write down. An idea's formula with the same symbols and
+# only a different number in front is compared with these. Exact laws must match exactly (tolerance 1); estimates
+# allow a factor of up to ESTIMATE_TOLERANCE either way, since conventions differ (radius or diameter).
+ESTIMATE_TOLERANCE = 4
+REFERENCE_FORMULAS = (
+    ("photon whose wavelength fits a throat of radius b", "E = pi*hbar*c/b", ESTIMATE_TOLERANCE),
+    ("Casimir energy density between plates a apart (magnitude)", "rho = pi**2*hbar*c/(720*a**4)", 1),
+    ("negative energy density at a zero-tidal throat of radius b", "rho = c**4/(8*pi*G*b**2)", 1),
+    ("time quantum energy inequalities let that energy last", "tau = (3*hbar*G*b**2/(4*pi*c**7))**(1/4)",
+     ESTIMATE_TOLERANCE),
+    ("moving-clock time (special relativity)", "tau = t*sqrt(1 - v**2/c**2)", 1),
+    ("clock time in a gravity well (general relativity)", "tau = t*sqrt(1 - 2*G*M/(r*c**2))", 1),
+    ("Schwarzschild radius", "r = 2*G*M/c**2", 1),
+)
+
+
+def _reference_factor(sympy, left, expr, allowed):
+    """(description, reference, tolerance, factor) when expr equals a lab formula for that quantity up to a number."""
+    for description, reference, tolerance in REFERENCE_FORMULAS:
+        ref_left, ref_right = (side.strip() for side in reference.split("="))
+        if ref_left != left:
+            continue
+        ref_expr = sympy.parse_expr(ref_right, local_dict=allowed, global_dict={"__builtins__": {}, **allowed})
+        if expr.free_symbols != ref_expr.free_symbols:
+            continue
+        try:
+            ratio = sympy.simplify(expr / ref_expr)
+            if ratio.free_symbols or not ratio.is_number:
+                continue
+            factor = abs(complex(ratio.evalf()))
+        except Exception:
+            continue
+        if math.isfinite(factor) and factor > 0:
+            return description, reference, tolerance, factor
+    return None
+
+
 def _formula_check(sympy, formula):
     left, right = (side.strip() for side in formula.split("="))
     names = {name: sympy.Symbol(name, positive=name != "x") for name in FORMULA_SYMBOLS}
@@ -680,13 +945,216 @@ def _formula_check(sympy, formula):
     summary = (f"{formula}: units are consistent and it gives a finite value at typical inputs"
                + (f"; {left} scales as {scaling_text}" if scaling_text else "") + ". This does not make it true."
                if passed else f"{formula} is ruled out: " + "; ".join(problems) + ".")
+    verdict = "units ok" if passed else "ruled out"
+    reference = _reference_factor(sympy, left, expr, allowed) if passed else None
+    if reference:
+        description, ref_formula, tolerance, factor = reference
+        checks["matches_lab_formula"] = 1 / tolerance - 1e-9 <= factor <= tolerance + 1e-9
+        size = f"{_sci(factor)} times" if factor >= 1 else f"1/{_sci(1 / factor)} of"
+        allowed_text = "an exact law" if tolerance == 1 else f"an estimate, allowed a factor of {tolerance}"
+        if checks["matches_lab_formula"]:
+            summary += f" It agrees with the lab's formula for the {description} ({ref_formula}; {allowed_text})."
+        else:
+            verdict = "wrong factor"
+            summary = (f"{formula} has the wrong size: it is {size} the lab's formula for the {description} "
+                       f"({ref_formula}; {allowed_text}). Units alone cannot catch this.")
     return {
         "name": "formula_check", "status": "pass" if passed else "fail", "detail": summary,
         "data": {"formula": formula, "quantity": target[1], "checks": checks, "scaling": scaling,
                  "typical_value": value.real if value is not None and checks["finite_and_real"] else None,
-                 "verdict": "units ok" if passed else "ruled out", "summary": summary,
+                 "verdict": verdict, "summary": summary,
+                 "reference": ({"description": reference[0], "formula": reference[1], "factor": reference[3]}
+                               if reference else None),
                  "symbolic": {"engine": "SymPy", "version": sympy.__version__, "equation": f"{left} = {expr}"}},
     }
+
+
+def _derivation_check(sympy, claim, reference, limits):
+    """Does the claimed formula equal the reference, and does it reduce to the expected forms in given limits?"""
+    names = {name: sympy.Symbol(name, positive=name not in ("x", "k")) for name in FORMULA_SYMBOLS}
+    names["k"] = sympy.Symbol("k", real=True)
+    allowed = {**names, **{name: getattr(sympy, name) for name in FORMULA_FUNCTIONS},
+               "Integer": sympy.Integer, "Float": sympy.Float, "Rational": sympy.Rational}
+
+    def parse(formula):
+        left, right = (side.strip() for side in formula.split("="))
+        try:
+            return left, sympy.parse_expr(right, local_dict=allowed, global_dict={"__builtins__": {}, **allowed})
+        except Exception:
+            raise ValueError("The formula could not be read as mathematics.") from None
+
+    def same(a, b):
+        """Symbolic first; if SymPy cannot decide, compare at five random positive points to 12 digits."""
+        infinite = (sympy.oo, -sympy.oo, sympy.zoo, sympy.nan)
+        if any(sympy.sympify(side).has(*infinite) for side in (a, b)):
+            return sympy.sympify(a) == sympy.sympify(b)          # inf - 0 must never count as a match.
+        try:
+            if sympy.simplify(a - b) == 0:
+                return True
+        except Exception:
+            pass
+        import random
+
+        rng = random.Random(7)
+        symbols = sorted((a.free_symbols | b.free_symbols), key=lambda s: s.name)
+        for _ in range(5):
+            point = {s: sympy.Float(rng.uniform(0.11, 0.37)) for s in symbols}
+            try:
+                va, vb = complex(a.subs(point).evalf(30)), complex(b.subs(point).evalf(30))
+            except (TypeError, ValueError, ZeroDivisionError):
+                return False
+            if abs(va - vb) > 1e-12 * max(1.0, abs(va), abs(vb)):
+                return False
+        return True
+
+    claim_left, claim_expr = parse(claim)
+    checks, notes = {}, []
+    if reference:
+        ref_left, ref_expr = parse(reference)
+        checks["same_quantity"] = claim_left == ref_left
+        checks["equivalent"] = checks["same_quantity"] and same(claim_expr, ref_expr)
+        if not checks["same_quantity"]:
+            notes.append(f"it gives {claim_left}, but the reference gives {ref_left}")
+        elif not checks["equivalent"]:
+            notes.append("it is not equal to the reference formula")
+    for limit in limits or []:
+        symbol, value, expected = names[limit["symbol"]], sympy.sympify(limit["to"]), parse(limit["expect"])[1]
+        try:
+            reduced = sympy.limit(claim_expr, symbol, value) if value in (sympy.oo, -sympy.oo) else claim_expr.subs(symbol, value)
+            ok = same(sympy.simplify(reduced), expected)
+        except Exception:
+            ok = False
+        checks[f"limit_{limit['symbol']}_{limit['to']}"] = ok
+        if not ok:
+            notes.append(f"with {limit['symbol']} = {limit['to']} it does not reduce to {limit['expect']}")
+    try:
+        units = _dimension(sympy, claim_expr)
+        if claim_left in FORMULA_SYMBOLS:
+            checks["units_match"] = tuple(units) == FORMULA_SYMBOLS[claim_left][0]
+            if not checks["units_match"]:
+                notes.append(f"its units are {_units(units)}, not those of {claim_left}")
+    except ValueError as error:
+        checks["units_match"] = False
+        notes.append(str(error))
+    passed = all(checks.values())
+    summary = (f"{claim}: " + ("follows; every requested check holds." if passed else "does not follow: " + "; ".join(notes) + "."))
+    return {"name": "derivation_check", "status": "pass", "detail": summary,
+            "data": {"claim": claim, "reference": reference, "checks": checks, "verdict": "follows" if passed else "does not follow",
+                     "summary": summary}}
+
+
+def run_derivation_check(claim, reference=None, limits=()):
+    """Check a claimed formula against a reference formula and named limits, in the isolated worker.
+
+    limits: [{"symbol": "v", "to": "0", "expect": "tau = t"}, ...]. Formulas use the same allowlist as formula_check.
+    """
+    try:
+        claim = validate_formula(claim, extra=("k",))
+        reference = validate_formula(reference, extra=("k",)) if reference else None
+        limits = [{"symbol": str(l["symbol"]), "to": str(l["to"]), "expect": validate_formula(l["expect"], extra=("k",))}
+                  for l in (limits or [])]
+        if any(l["symbol"] not in FORMULA_SYMBOLS and l["symbol"] != "k" for l in limits) or \
+                any(l["to"] not in ("0", "oo", "1") for l in limits):
+            raise ValueError("A limit must name an allowed symbol and go to 0, 1 or oo.")
+    except (ValueError, KeyError, TypeError) as exc:
+        return {**_failed("derivation_check", str(exc)),
+                "data": {"claim": str(claim)[:_MAX_FORMULA_CHARS], "verdict": "unreadable", "summary": str(exc)}}
+    return _spawn("derivation_check", {"name": "derivation_check", "claim": claim, "reference": reference,
+                                       "limits": limits}, timeout=20)
+
+
+_LIMIT_TEXT = r"^\s*([A-Za-z]+)\s*(?:->|\u2192|to)\s*(0|oo|inf|infinity|\u221e|1)\s*[:,]\s*(.+=.+)$"
+
+
+def parse_derivation(text):
+    """Steps 'SYMBOL = expression' separated by ';' or new lines. Empty for none."""
+    import re
+
+    if not isinstance(text, str) or text.casefold().strip(" .") in ("", "none"):
+        return []
+    return [step.strip() for step in re.split(r"[;\n]", text) if step.strip()]
+
+
+def parse_limit(text):
+    """'v -> 0: tau = t' as {"symbol", "to", "expect"}, or None."""
+    import re
+
+    match = re.match(_LIMIT_TEXT, str(text or ""))
+    if not match:
+        return None
+    to = {"inf": "oo", "infinity": "oo", "\u221e": "oo"}.get(match.group(2), match.group(2))
+    return {"symbol": match.group(1), "to": to, "expect": match.group(3).strip()}
+
+
+def _derivation_steps(sympy, formula, steps, limit):
+    """Each step has the right units, the derivation starts somewhere other than the answer and ends at the
+    formula, and the formula reduces to the stated limit. Whether each step follows from the last is not checked."""
+    checks, notes = {"two_or_more_steps": len(steps) >= 2}, []
+    if not checks["two_or_more_steps"]:
+        notes.append("it needs at least two steps")
+    for number, step in enumerate(steps, 1):
+        ok = _derivation_check(sympy, step, None, [])["data"]["checks"].get("units_match", False)
+        checks[f"step_{number}_units"] = ok
+        if not ok:
+            notes.append(f"step {number} ({step}) has the wrong units")
+    checks["starts_elsewhere"] = not _derivation_check(sympy, steps[0], formula, [])["data"]["checks"].get("equivalent")
+    if not checks["starts_elsewhere"]:
+        notes.append("the first step is already the final formula, so nothing is derived")
+    checks["ends_at_formula"] = bool(_derivation_check(sympy, steps[-1], formula, [])["data"]["checks"].get("equivalent"))
+    if not checks["ends_at_formula"]:
+        notes.append(f"the last step ({steps[-1]}) is not equal to the idea's formula")
+    limit_checks = _derivation_check(sympy, formula, None, [limit])["data"]["checks"]
+    checks["limit_holds"] = bool(limit_checks.get(f"limit_{limit['symbol']}_{limit['to']}"))
+    if not checks["limit_holds"]:
+        notes.append(f"with {limit['symbol']} -> {limit['to']} the formula does not reduce to {limit['expect']}")
+    passed = all(checks.values())
+    summary = (f"Derivation of {formula}: " + ("every step has the right units, it ends at the formula, and the "
+               f"formula reduces to {limit['expect']} as {limit['symbol']} -> {limit['to']}. The logic between "
+               "steps is not checked." if passed else "does not hold: " + "; ".join(notes) + "."))
+    return {"name": "derivation_steps", "status": "pass", "detail": summary,
+            "data": {"formula": formula, "steps": steps, "limit": limit, "checks": checks,
+                     "verdict": "follows" if passed else "does not follow", "summary": summary}}
+
+
+def run_derivation_steps(formula, derivation, limit_text):
+    """Check an idea's short derivation and limit in the isolated worker. 'missing' when either is absent."""
+    steps, limit = parse_derivation(derivation), parse_limit(limit_text)
+    if not steps or limit is None:
+        what = "derivation steps" if not steps else "a limit written as 'SYMBOL -> 0: SYMBOL = expression'"
+        summary = f"Derivation of {formula}: missing {what}."
+        return {"name": "derivation_steps", "status": "pass", "detail": summary,
+                "data": {"formula": formula, "verdict": "missing", "summary": summary}}
+    try:
+        formula = validate_formula(formula)
+        steps = [validate_formula(step) for step in steps[:4]]
+        limit = {**limit, "expect": validate_formula(limit["expect"])}
+        if limit["symbol"] not in FORMULA_SYMBOLS:
+            raise ValueError(f"the limit uses '{limit['symbol'][:20]}', which is not an allowed symbol")
+    except ValueError as exc:
+        summary = f"Derivation of {formula}: does not hold: {exc}"
+        return {"name": "derivation_steps", "status": "pass", "detail": summary,
+                "data": {"formula": formula, "verdict": "does not follow", "summary": summary}}
+    return _spawn("derivation_steps", {"name": "derivation_steps", "formula": formula, "steps": steps,
+                                       "limit": limit}, timeout=30)
+
+
+def tool_digest(tool):
+    """Fingerprint of the code and data behind one check. A memory made by a check is retired when this changes."""
+    import hashlib
+    import inspect
+
+    sources = {"new_physics": (_new_physics_check, CLOCK_EXPERIMENTS, CLOCK_TARGETS),
+               "new_physics_past": (_negative_energy_check, CASIMIR_EXPERIMENTS),
+               "formula_check": (_formula_check, _dimension, FORMULA_SYMBOLS, _reference_factor, REFERENCE_FORMULAS),
+               "derivation_steps": (_derivation_steps, _derivation_check, parse_derivation, parse_limit)}
+    if tool in sources:
+        parts = sources[tool]
+    elif tool in _TOOLS:
+        parts = (_TOOLS[tool][0], _TOOLS[tool][3])
+    else:
+        return None
+    text = "".join(inspect.getsource(part) if callable(part) else repr(part) for part in parts)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
 def run_formula_check(formula):
@@ -1138,6 +1606,30 @@ _TOOLS = {
                   "Is there a consistent history when a qubit is rotated and sent into its own past? (Deutsch model)", {
         "rotation_deg": _field("Rotation in the loop", "degrees", min_value=0, max_value=360, step=1, default=180),
     }),
+    "no_signal_qubit": (_no_signal_qubit, "One bit through entanglement",
+                        "Can Alice's choice of measurement change what Bob sees? (no-signalling theorem)", {
+        "angle_deg": _field("Tilt of Alice's measurement", "degrees", min_value=0, max_value=180, step=1, default=45),
+    }),
+    "wormhole_bit": (_wormhole_bit, "One bit through a wormhole",
+                     "Can a photon carrying one bit pass through a throat that is allowed to stay open?", {
+        "throat_radius_m": _field("Throat radius", "m", min_value=1e-36, max_value=1e26, step=0, default=1e-35),
+    }),
+    "pctc_bit": (_pctc_bit, "One bit around a postselected time loop",
+                 "What does Lloyd's postselected time-loop model predict for one bit, and what does a simulation show?", {
+        "rotation_deg": _field("Rotation in the loop", "degrees", min_value=0, max_value=360, step=1, default=0),
+    }),
+    "gott_strings": (_gott_strings, "Cosmic-string time machine",
+                     "How fast must two cosmic strings pass each other to make a time loop, and can they be built?", {
+        "string_tension": _field("String tension G*mu/c^2", "", min_value=1e-12, max_value=0.12, step=0, default=1e-7),
+    }),
+    "kerr_ctc": (_kerr_ctc, "Time loops inside a spinning black hole",
+                 "Where are the closed timelike curves inside a spinning black hole, and can anything reach them?", {
+        "spin": _field("Spin a*", "", min_value=0.01, max_value=0.999, step=0, default=0.9),
+    }),
+    "time_machine_horizon": (_time_machine_horizon, "When a wormhole becomes a time machine",
+                             "How long must a wormhole mouth travel to make a time machine, and what happens then?", {
+        "mouth_speed_c": _field("Mouth speed", "c", min_value=1e-6, max_value=0.999999, step=0, default=0.5),
+    }),
     "time_jump_energy": (_time_jump_energy, "Energy for a trip to the future",
                          "How much energy does it take to reach a speed where time slows, and how far into the future does it take you?", {
         "speed_fraction": _field("Cruise speed", "c", min_value=0.001, max_value=0.999999, step=0, default=0.99),
@@ -1305,6 +1797,13 @@ def _worker():
                 result = _formula_check(_load_sympy(), validate_formula(payload.get("formula")))
             elif name == "new_physics_check":
                 result = _new_physics_check(_load_sympy(), validate_new_physics(payload.get("formula")))
+            elif name == "derivation_check":
+                result = _derivation_check(_load_sympy(), payload.get("claim"), payload.get("reference"),
+                                           payload.get("limits") or [])
+            elif name == "derivation_steps":
+                result = _derivation_steps(_load_sympy(), validate_formula(payload.get("formula")),
+                                           [validate_formula(step) for step in payload.get("steps") or []][:4],
+                                           payload.get("limit"))
             elif name == "negative_energy_check":
                 result = _negative_energy_check(_load_sympy(), validate_negative_energy(payload.get("formula")))
             else:

@@ -34,21 +34,42 @@ LEDGER_SCHEMA = {
     "additionalProperties": False,
 }
 JOURNAL_LIMITS = {"learned": 320, "open_question": 220, "next_plan": 260, "next_search": 80,
-                  "idea": 320, "idea_test": 240, "idea_formula": 160}
+                  "idea": 320, "idea_test": 240, "idea_formula": 160, "idea_derivation": 400, "idea_limit": 120}
+# Older entries and test fixtures may lack the derivation fields; they are read as 'none'.
+OPTIONAL_JOURNAL_FIELDS = ("idea_derivation", "idea_limit")
+DERIVATION_TEXT = (
+    "idea_derivation: 2 or 3 steps that lead to idea_formula, separated by ';', each 'SYMBOL = expression' in the "
+    "same allowed symbols, starting from a known law and ending with idea_formula itself; none if idea_formula is "
+    "none or uses k. idea_limit: one limit the formula must reduce to, written 'SYMBOL -> 0: SYMBOL = expression' "
+    "(or -> oo, -> 1), for example 'v -> 0: tau = t'; none if idea_formula is none or uses k. The lab checks the "
+    "units of each step, that the last step equals the formula, and that the limit holds.")
 # The lab calculation that can test an idea, and the one input Qwen chooses for it.
 IDEA_KNOBS = {"wormhole_qei": "throat_radius_m", "casimir_throat": "throat_radius_m",
               "ctc_qubit": "rotation_deg", "warp_wall_qei": "bubble_speed_c",
+              # Past track, primary goal: can one bit be received before it is sent?
+              "no_signal_qubit": "angle_deg", "wormhole_bit": "throat_radius_m", "pctc_bit": "rotation_deg",
+              # Past track: time loops general relativity allows without a wormhole, and the wormhole time machine.
+              "gott_strings": "string_tension", "kerr_ctc": "spin", "time_machine_horizon": "mouth_speed_c",
               # Future track: how to actually build a trip into the future.
               "time_jump_energy": "speed_fraction", "relativistic_rocket": "exhaust_fraction",
               "light_sail": "laser_power_gw", "black_hole_time": "radius_rs"}
 FUTURE_TOOLS_TEXT = (
     'time_jump_energy (energy to reach idea_value times light speed with a one-tonne ship), relativistic_rocket (fuel for a round trip at 0.9c with exhaust at idea_value times light speed), light_sail (a laser of idea_value gigawatts pushing a 1 g sail to 0.2c), black_hole_time (orbit at idea_value event-horizon radii of a supermassive black hole; must be above 1.5, and 3 or more for a stable orbit)')
+PAST_LOOP_TOOLS_TEXT = (
+    "gott_strings (two cosmic strings of tension G*mu/c^2 = idea_value passing each other: how fast they must move "
+    "and whether they can be built), kerr_ctc (the time loops inside a black hole of spin idea_value, from 0.01 to "
+    "0.999, and whether anything can reach them), time_machine_horizon (a wormhole mouth moving at idea_value times "
+    "light speed: when the time machine forms, and chronology protection)")
 FUTURE_IDEA_TOOLS = ("time_jump_energy", "relativistic_rocket", "light_sail", "black_hole_time")
 # New-physics track: change the known clock law with a new strength k and test it against real measurements.
 NEW_PHYSICS = "new_physics"
 NEW_PHYSICS_PAST = "new_physics_past"
 NEW_PHYSICS_TOOLS = (NEW_PHYSICS, NEW_PHYSICS_PAST)
 TRACKS = ("past", "future", "new physics")
+# The past track (one bit to the past) is the primary direction: it gets every other entry.
+ROTATION = ("past", "future", "past", "new physics")
+# Models of time loops can be simulated; a simulation is never evidence that a bit reached the past.
+SIMULATION_TOOLS = ("ctc_qubit", "pctc_bit")
 KNOWN_CASIMIR_LAW = "rho = -pi**2*hbar*c/(720*a**4)"
 KNOWN_CLOCK_LAW = "tau = t*sqrt(1 - 2*G*M/(r*c**2) - v**2/c**2)"
 NEW_PHYSICS_TEXT = (
@@ -107,7 +128,7 @@ def entry_track(item):
 
 def new_physics_tool(count):
     """New-physics turns alternate: the clock law (future) then the negative-energy law (past)."""
-    return NEW_PHYSICS if (count // len(TRACKS)) % 2 == 0 else NEW_PHYSICS_PAST
+    return NEW_PHYSICS if (count // len(ROTATION)) % 2 == 0 else NEW_PHYSICS_PAST
 FUTURE_RELEVANT = re.compile(
     r"time dilation|relativistic|propulsion|interstellar|antimatter|fusion|light sail|laser sail|starshot|"
     r"black hole|rocket|spacecraft|bussard|ramjet|starship|proper time|lorentz", re.IGNORECASE)
@@ -130,6 +151,8 @@ SEED_QUERIES = (
     "Tipler cylinder rotating spacetime causality", "Godel universe closed timelike curves",
     "cosmic strings time machine", "tachyons causality paradox", "retrocausality quantum experiment",
     "Deutsch closed timelike curves quantum computation", "chronology protection conjecture semiclassical",
+    "postselected closed timelike curves Lloyd", "no-signalling theorem quantum information",
+    "wormhole time machine Morris Thorne Yurtsever", "quantum gravity topology change causality",
     "Novikov self-consistency principle", "negative energy Casimir effect wormhole",
     # Future track: building a trip into the future.
     "antimatter propulsion interstellar spacecraft", "laser light sail relativistic probe",
@@ -237,7 +260,8 @@ def journal_prompt(context, limit=MAX_JOURNAL_PROMPT_BYTES):
     """Trim the context to fit. Rules about repeated mistakes go last, after optional background."""
     context = dict(context)
     too_big = lambda: len(_journal_text(context).encode("utf-8")) > limit
-    for key in ("new_proposals", "proposal_map", "open_puzzles", "approved_lessons", "surviving_formulas"):
+    for key in ("new_proposals", "proposal_map", "findings_from_other_tracks", "open_puzzles", "approved_lessons",
+                "surviving_formulas"):
         while too_big() and context.get(key):
             context[key] = context[key][:-1]
     while too_big() and context.get("lab_memory") and not str(context["lab_memory"][-1]).startswith("rule: "):
@@ -252,8 +276,12 @@ def journal_prompt(context, limit=MAX_JOURNAL_PROMPT_BYTES):
 
 def _journal_text(context):
     return (
-        "Write one entry in the lab's research journal. The lab has three tracks: (1) the past: can a signal or "
-        "traveller reach its own past? (2) the future: travel into the future is proven by time dilation; how could "
+        "Write one entry in the lab's research journal. The lab has three tracks: (1) the past, the primary goal: can "
+        "a single bit be received before it was sent, even by a tiny fraction of a second? Consider quantum "
+        "information, retrocausality, closed timelike curves, wormholes, negative energy, spacetime topology, "
+        "quantum gravity and chronology protection; you may challenge assumptions and propose new physics, but every "
+        "idea must be testable. A simulated or modelled time loop is never actual backward transfer: say which one an "
+        "idea is. (2) the future: travel into the future is proven by time dilation; how could "
         "a person actually be sent years into the future (propulsion, energy, shielding, black holes)? (3) new "
         "physics: your own change to a known law that real measurements have not ruled out; use the check in "
         "new_physics_check_this_hour (new_physics: clock law, future; new_physics_past: Casimir law, past). "
@@ -267,19 +295,28 @@ def _journal_text(context):
         "labelled unverified. "
         "idea_test: a calculation or measurement that could rule the idea out. "
         "idea_check: the lab calculation that can test the idea: wormhole_qei (can a throat of radius idea_value "
-        "metres stay open under quantum energy limits), casimir_throat (Casimir plate gap for a throat of radius "
-        "idea_value metres), ctc_qubit (paradox check for a qubit rotated idea_value degrees in a time loop; it assumes the "
+        "metres stay open under quantum energy limits; only sub-Planck throats satisfy them, and those count as "
+        "outside known physics), casimir_throat (Casimir plate gap for a throat of radius "
+        "idea_value metres; it also needs the quantum energy limit, which no throat both an atom wide in plate gap "
+        "and above the Planck length meets), ctc_qubit (paradox check for a qubit rotated idea_value degrees in a time loop; it assumes the "
         "loop exists and cannot rule an idea out, so prefer a check of how the loop is made), "
-        "warp_wall_qei (warp bubble at idea_value times light speed), or for the future track: " + FUTURE_TOOLS_TEXT + ", or " + NEW_PHYSICS_TEXT + ", or " + NEW_PHYSICS_PAST_TEXT + ", or none. idea_value: that input, else 0. "
+        "warp_wall_qei (warp bubble at idea_value times light speed), no_signal_qubit (can Alice's measurement tilted "
+        "by idea_value degrees send Bob a bit through entanglement), wormhole_bit (can one photon carrying a bit pass "
+        "through a throat of radius idea_value metres that stays open), pctc_bit (Lloyd's postselected time loop with "
+        "a rotation of idea_value degrees; a simulation only), " + PAST_LOOP_TOOLS_TEXT + ", or for the future track: " + FUTURE_TOOLS_TEXT + ", or " + NEW_PHYSICS_TEXT + ", or " + NEW_PHYSICS_PAST_TEXT + ", or none. idea_value: that input, else 0. "
         "If previous_idea_check is present, the lab already ran that calculation: use its result for your verdict. "
         "idea_formula: the idea as one equation 'SYMBOL = expression', or none. Allowed symbols: c G hbar (constants), "
         "M m (mass), r b L a R (lengths: distance, throat radius, length, plate gap, bubble radius), v (speed), "
         "t tau (time), E (energy), rho (energy density), omega (angular speed), x (pure number); functions sqrt exp "
-        "log ln sin cos tanh atanh, and pi. The lab checks its units and sanity. "
+        "log ln sin cos tanh atanh, and pi. " + DERIVATION_TEXT + " The lab checks its units and sanity, and compares a formula for a "
+        "quantity it already knows (photon energy in a throat, Casimir or throat energy density, clock time, "
+        "Schwarzschild radius) with its own: get the number in front right. "
         "surviving_formulas passed those checks earlier: you may build on them, but they are still unverified. "
+        "findings_from_other_tracks are the latest checked ideas from the other directions: reuse what they learned. "
         "open_puzzles are real measurements or questions known physics has not settled: an idea may try to explain "
         "one, but it must still agree with every other measurement; never use a resolved one. "
-        "lab_memory holds what the lab learned before: follow every rule, do not repeat ruled-out ideas, apply the advice. "
+        "lab_memory holds what the lab learned before: follow every rule and do not repeat ruled-out ideas (both come from "
+        "checks); unverified advice is a reviewer's opinion, so weigh it against the data. "
         "previous_idea is the last idea on this track, with its formula and previous_idea_check. "
         "previous_idea_verdict: keep, revise or drop it. If the check failed for a fixable reason (units, a symbol "
         "name, an input size, a term that breaks), revise: your idea and formula this hour are the corrected version. "
@@ -318,6 +355,9 @@ def parse_journal(raw):
         entry = json.loads(raw)
     except (TypeError, ValueError) as error:
         raise ValueError("Qwen returned an unreadable journal entry.") from error
+    if isinstance(entry, dict):
+        for key in OPTIONAL_JOURNAL_FIELDS:
+            entry.setdefault(key, "none")
     if not isinstance(entry, dict) or entry.keys() != JOURNAL_SCHEMA["properties"].keys():
         raise ValueError("Qwen returned an incomplete journal entry.")
     if entry["previous_idea_verdict"] not in VERDICTS or entry["idea_check"] not in ("none", *IDEA_KNOBS, *NEW_PHYSICS_TOOLS):
@@ -355,6 +395,12 @@ class Research:
             db.execute("""CREATE TABLE IF NOT EXISTS memory (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
                 source TEXT NOT NULL, uses INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1)""")
+            memory_columns = {row[1] for row in db.execute("PRAGMA table_info(memory)")}
+            for column in ("tool", "check_id", "digest"):
+                if column not in memory_columns:
+                    db.execute(f"ALTER TABLE memory ADD COLUMN {column} TEXT")
+            if "novelty" not in {row[1] for row in db.execute("PRAGMA table_info(journal)")}:
+                db.execute("ALTER TABLE journal ADD COLUMN novelty TEXT")
             if "idea_result" not in {row[1] for row in db.execute("PRAGMA table_info(journal)")}:
                 db.execute("ALTER TABLE journal ADD COLUMN idea_result TEXT")
             columns = {row[1] for row in db.execute("PRAGMA table_info(proposals)")}
@@ -472,13 +518,18 @@ class Research:
 
     @staticmethod
     def _entry(row):
-        return {**dict(row), "entry": json.loads(row["entry"]), "context": json.loads(row["context"]),
-                "idea_result": json.loads(row["idea_result"]) if row["idea_result"] else None}
+        item = dict(row)
+        return {**item, "entry": json.loads(row["entry"]), "context": json.loads(row["context"]),
+                "idea_result": json.loads(row["idea_result"]) if row["idea_result"] else None,
+                "novelty": json.loads(item["novelty"]) if item.get("novelty") else None}
 
     # Lab memory: a small, automatically curated store, like Hermes's MEMORY.md.
 
-    def add_memory(self, kind, text, source, at):
-        """Save one memory unless it repeats an active one; retire the oldest, least-used entries to stay small."""
+    def add_memory(self, kind, text, source, at, tool=None, check_id=None, digest=None):
+        """Save one memory unless it repeats an active one; retire the oldest, least-used entries to stay small.
+
+        A dead end records the check that produced it (tool, check_id) and that check's code version (digest), so
+        it can be retired if the check is later changed or found to be wrong."""
         from learning import DUPLICATE_SIMILARITY, similarity
 
         text = " ".join(str(text).split())[:MEMORY_ENTRY_CHARS]
@@ -490,8 +541,9 @@ class Research:
                 if similarity(text, row["text"]) >= DUPLICATE_SIMILARITY:
                     self.db.execute("UPDATE memory SET at=? WHERE id=?", (at, row["id"]))
                     return None
-            row = self.db.execute("INSERT INTO memory(at,kind,text,source) VALUES (?,?,?,?) RETURNING id",
-                                  (at, kind, text, source)).fetchone()
+            row = self.db.execute("INSERT INTO memory(at,kind,text,source,tool,check_id,digest) VALUES (?,?,?,?,?,?,?) "
+                                  "RETURNING id", (at, kind, text, source, tool,
+                                                   None if check_id is None else str(check_id), digest)).fetchone()
             rows = self.db.execute("SELECT id,text FROM memory WHERE active=1 AND kind!='rule' "
                                    "ORDER BY uses DESC, id DESC").fetchall()   # Rules are kept until removed.
             used = 0
@@ -514,13 +566,43 @@ class Research:
         with self.lock:
             return [row[0] for row in self.db.execute("SELECT text FROM memory WHERE active=1 AND kind='rule' ORDER BY id")]
 
-    def memory_block(self):
-        """Active memories for a prompt: rules first, then the most useful; counts each use."""
+    def retire_stale_memories(self, digest_of):
+        """Retire dead ends whose check has changed since they were written. digest_of(tool) gives today's version.
+
+        Returns how many were retired. Dead ends from before versions were recorded are kept but labelled older."""
         with self.lock, self.db:
-            rows = self.db.execute("SELECT id,kind,text FROM memory WHERE active=1 "
+            rows = self.db.execute("SELECT id,tool,digest FROM memory WHERE active=1 AND kind='dead end' "
+                                   "AND tool IS NOT NULL AND digest IS NOT NULL").fetchall()
+            stale = [row["id"] for row in rows if digest_of(row["tool"]) != row["digest"]]
+            self.db.executemany("UPDATE memory SET active=0 WHERE id=?", [(i,) for i in stale])
+        return len(stale)
+
+    def retire_advice_since(self, at):
+        """Retire teacher advice saved after `at` (used when the benchmark shows memory made answers worse)."""
+        with self.lock, self.db:
+            return self.db.execute("UPDATE memory SET active=0 WHERE active=1 AND kind='advice' AND at>?", (at,)).rowcount
+
+    def memory_block(self, count_use=True):
+        """Active memories for a prompt, labelled with how they are known: rules first, then the most useful."""
+        with self.lock, self.db:
+            rows = self.db.execute("SELECT id,kind,text,tool,check_id FROM memory WHERE active=1 "
                                    "ORDER BY kind='rule' DESC, uses DESC, id DESC").fetchall()
-            self.db.executemany("UPDATE memory SET uses=uses+1 WHERE id=?", [(row["id"],) for row in rows])
-        return [f"{row['kind']}: {row['text']}" for row in rows]
+            if count_use:
+                self.db.executemany("UPDATE memory SET uses=uses+1 WHERE id=?", [(row["id"],) for row in rows])
+
+        def label(row):
+            # Evidence level: rules come from mistakes the checks caught; dead ends from a calculation;
+            # advice is a model's opinion and is never treated as a checked result.
+            if row["kind"] == "advice":
+                return "unverified advice"
+            if row["kind"] == "dead end":
+                return f"dead end (ruled out by check #{row['check_id']})" if row["check_id"] else "dead end (older check)"
+            return row["kind"]
+        return [f"{label(row)}: {row['text']}" for row in rows]
+
+    def save_novelty(self, entry_id, novelty):
+        with self.lock, self.db:
+            self.db.execute("UPDATE journal SET novelty=? WHERE id=?", (json.dumps(novelty), entry_id))
 
     def memories(self, limit=40):
         with self.lock:
@@ -577,8 +659,24 @@ class Research:
             "cycles_completed": cycles_now,
             "open_puzzles": puzzle_packet(),
             "track_this_hour": track,
+            "findings_from_other_tracks": self.findings_from_other_tracks(track),
             **({"new_physics_check_this_hour": self.new_physics_check()} if track == "new physics" else {}),
         }
+
+    def findings_from_other_tracks(self, track, limit=3, scan=30):
+        """The latest checked ideas from the other tracks, so the past and future directions learn from each other."""
+        with self.lock:
+            rows = self.db.execute("SELECT * FROM journal ORDER BY id DESC LIMIT ?", (scan,)).fetchall()
+        found = []
+        for row in rows:
+            item = self._entry(row)
+            result = item.get("idea_result") or {}
+            if entry_track(item) != track and result.get("verdict") and not isnone(item["entry"].get("idea", "")):
+                found.append({"track": entry_track(item), "idea": item["entry"]["idea"][:140],
+                              "verdict": result["verdict"], "result": str(result.get("summary", ""))[:200]})
+            if len(found) >= limit:
+                break
+        return found
 
     def last_idea_on_track(self, track, scan=30):
         """The most recent journal entry with an idea on this track, or None."""
@@ -594,7 +692,7 @@ class Research:
         """The journal takes the three tracks in turn, one per entry."""
         with self.lock:
             count = self.db.execute("SELECT count(*) FROM journal").fetchone()[0]
-        return TRACKS[count % len(TRACKS)]
+        return ROTATION[count % len(ROTATION)]
 
     def new_physics_check(self):
         with self.lock:
@@ -651,6 +749,9 @@ class Research:
                               "**How it could be ruled out.** " + escape(entry["idea_test"]), ""])
             if not isnone(entry.get("idea_formula", "")):
                 lines.extend(["**Formula.** `" + entry["idea_formula"].replace("`", "'") + "`", ""])
+                if not isnone(entry.get("idea_derivation", "none")):
+                    lines.extend(["**Derivation.** `" + entry["idea_derivation"].replace("`", "'") + "`; limit: `"
+                                  + str(entry.get("idea_limit", "none")).replace("`", "'") + "`", ""])
             if item.get("idea_result"):
                 result = item["idea_result"]
                 check = f" (check #{result['check_id']})" if result.get("check_id") else ""

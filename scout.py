@@ -20,12 +20,15 @@ IDEA_SCHEMA = {
         "idea": {"type": "string"},
         "rationale": {"type": "string"},
         "formula": {"type": "string"},
+        "derivation": {"type": "string"},
+        "limit": {"type": "string"},
         "idea_check": {"type": "string", "enum": ["none", *research.IDEA_KNOBS, *research.NEW_PHYSICS_TOOLS]},
         "idea_value": {"type": "number"},
         "idea_test": {"type": "string"},
         "search_terms": {"type": "string"},
     },
-    "required": ["idea", "rationale", "formula", "idea_check", "idea_value", "idea_test", "search_terms"],
+    "required": ["idea", "rationale", "formula", "derivation", "limit", "idea_check", "idea_value", "idea_test",
+                 "search_terms"],
     "additionalProperties": False,
 }
 NOVELTY_SCHEMA = {
@@ -45,6 +48,13 @@ def _short(text, limit):
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+SCOUT_DERIVATION = (" derivation: 2 or 3 steps that lead to formula, separated by ';', each 'SYMBOL = expression' "
+                    "in the same symbols, starting from a known law and ending with formula itself. limit: one limit "
+                    "the formula must reduce to, written 'SYMBOL -> 0: SYMBOL = expression' (or -> oo, -> 1). The lab "
+                    "checks the units of each step, that the last step equals the formula, and that the limit holds. ")
+SCOUT_NO_DERIVATION = " derivation: none. limit: none. "
+
+
 def idea_prompt(context, track="past", aim=None):
     if track == "new physics" and aim == research.NEW_PHYSICS_PAST:
         return (
@@ -58,7 +68,7 @@ def idea_prompt(context, track="past", aim=None):
             "can be built from the Planck length sqrt(G*hbar/c**3). The lab finds the largest k that Casimir-force "
             "measurements at gaps of 0.1 to 6 micrometres allow, then checks whether plates at least one atom apart "
             "could hold open a throat 1 m across. idea: two sentences on what changes physically. rationale: why such "
-            "a term could exist. idea_check: new_physics_past. idea_value: 0. idea_test: the measurement that would "
+            "a term could exist." + SCOUT_NO_DERIVATION + "idea_check: new_physics_past. idea_value: 0. idea_test: the measurement that would "
             "rule it out. search_terms: 3 to 8 words to look for prior work, such as Casimir force deviations. Do not "
             "claim a discovery.\n" + json.dumps(context, ensure_ascii=False)
         )
@@ -73,7 +83,7 @@ def idea_prompt(context, track="past", aim=None):
             "The lab finds the largest k that satellite clocks, a rocket clock, a tower experiment, fast ions, muons "
             "at 0.9994c and a star orbiting a black hole allow, then checks whether that k still changes clocks by 1% for a ship at "
             "0.99c or near a black hole. idea: two sentences on what changes physically. rationale: why such a term "
-            "could exist. idea_check: new_physics. idea_value: 0. idea_test: the measurement that would rule it out. "
+            "could exist." + SCOUT_NO_DERIVATION + "idea_check: new_physics. idea_value: 0. idea_test: the measurement that would rule it out. "
             "search_terms: 3 to 8 words to look for prior work, such as Lorentz violation tests. Do not claim a "
             "discovery.\n" + json.dumps(context, ensure_ascii=False)
         )
@@ -85,24 +95,31 @@ def idea_prompt(context, track="past", aim=None):
             "shielding against dust, braking, tidal forces, distance to a black hole). Not among the ruled-out ideas. "
             "idea: two sentences. rationale: why it might work with known physics. formula: one equation 'SYMBOL = "
             "expression' using only: c G hbar, M m (mass), r b L a R (lengths), v (speed), t tau (time), E (energy), "
-            "rho (energy density), omega (angular speed), x (pure number); sqrt exp log ln sin cos tanh atanh and pi. "
-            "idea_check: the lab calculation that tests it: " + research.FUTURE_TOOLS_TEXT + ", or none with "
+            "rho (energy density), omega (angular speed), x (pure number); sqrt exp log ln sin cos tanh atanh and pi."
+            + SCOUT_DERIVATION + "idea_check: the lab calculation that tests it: " + research.FUTURE_TOOLS_TEXT + ", or none with "
             "idea_value 0. Choose a calculation ONLY if it directly tests your idea. idea_test: what result would rule "
             "it out. search_terms: 3 to 8 words to look for prior work. Do not claim a discovery.\n"
             + json.dumps(context, ensure_ascii=False)
         )
     return (
-        "You are the idea scout for a research lab studying whether a signal or traveller can reach its own past. "
+        "You are the idea scout for a research lab whose primary goal is to find out whether a single bit can be "
+        "received before it was sent, even by a tiny fraction of a second. You may draw on quantum information, "
+        "retrocausality, closed timelike curves, wormholes, negative energy, quantum gravity and chronology protection, "
+        "and you may challenge accepted assumptions, but a simulated time loop is never actual backward transfer. "
         "Propose ONE bold but testable idea that is not among the ruled-out ideas and not a restatement of a mapped "
         "proposal. Be specific. idea: two sentences. rationale: why it might get around a known obstacle. formula: "
         "the idea as one equation 'SYMBOL = expression' using only these symbols: c G hbar, M m (mass), r b L a R "
         "(lengths: distance, throat radius, length, plate gap, bubble radius), v (speed), t tau (time), E (energy), "
-        "rho (energy density), omega (angular speed), x (pure number); functions sqrt exp log ln sin cos tanh atanh and pi. "
-        "idea_check: the lab calculation that could rule it out: wormhole_qei (throat radius idea_value metres "
-        "under quantum energy limits), casimir_throat (Casimir gap for throat radius idea_value metres), ctc_qubit "
+        "rho (energy density), omega (angular speed), x (pure number); functions sqrt exp log ln sin cos tanh atanh and pi."
+        + SCOUT_DERIVATION + "idea_check: the lab calculation that could rule it out: wormhole_qei (throat radius idea_value metres "
+        "under quantum energy limits; a throat below the Planck length counts as outside known physics), casimir_throat (Casimir gap for throat radius idea_value metres, plus the quantum energy limit), ctc_qubit "
         "(time-loop paradox for a qubit rotated idea_value degrees; it assumes the loop exists and cannot rule an "
         "idea out, so prefer a check of how the loop is made),warp_wall_qei (warp bubble at idea_value times "
-        "light speed), or none with idea_value 0. Use only these four past-track calculations. Choose a calculation ONLY if it directly tests your idea's own "
+        "light speed), no_signal_qubit (Alice's measurement tilted by idea_value degrees: can it send Bob a bit?), "
+        "wormhole_bit (can one photon carrying a bit pass through a throat of radius idea_value metres), pctc_bit "
+        "(Lloyd's postselected loop with a rotation of idea_value degrees; a simulation only), "
+        + research.PAST_LOOP_TOOLS_TEXT + ", or none with idea_value "
+        "0. Use only these ten past-track calculations. Choose a calculation ONLY if it directly tests your idea's own "
         "mechanism; a wormhole idea may use wormhole_qei, but an optics idea must use none. "
         "idea_test: what result would rule it out. search_terms: 3 to 8 "
         "words to look for prior work. Do not claim a discovery.\n"
@@ -134,6 +151,8 @@ def parse_idea(raw):
         if not isinstance(idea.get(key), str) or not idea[key].strip():
             raise ValueError("The scout returned an incomplete idea.")
         idea[key] = _short(idea[key], limit)
+    for key, limit in (("derivation", 400), ("limit", 120)):          # Older replies may lack these.
+        idea[key] = _short(idea.get(key) if isinstance(idea.get(key), str) and idea[key].strip() else "none", limit)
     return idea
 
 
@@ -218,30 +237,44 @@ class Scout:
         context = self._context()
         with self.lock:
             count = self.db.execute("SELECT count(*) FROM scout_ideas").fetchone()[0]
-        track = research.TRACKS[count % len(research.TRACKS)]     # Take the three research tracks in turn.
+        track = research.ROTATION[count % len(research.ROTATION)]     # Past (primary) every other idea.
         context["track"] = track
         aim = research.new_physics_tool(count) if track == "new physics" else None
         try:
             raw, _ = self.teacher._call(idea_prompt(context, track, aim), IDEA_SCHEMA, "scout_idea")
             idea = parse_idea(raw)
+            repeat = self._repeat(idea)
+            if repeat:
+                raw, _ = self.teacher._call(idea_prompt(context, track, aim) + "\nYour first idea was rejected: "
+                                            + repeat, IDEA_SCHEMA, "scout_idea")
+                idea = parse_idea(raw)
+                repeat = self._repeat(idea)
             related = self._related(idea["search_terms"], arxiv_search)
             raw, _ = self.teacher._call(novelty_prompt(idea["idea"] + " " + idea["formula"],
                                                        [{key: p[key] for key in ("title", "year", "abstract")} for p in related]),
-                                        NOVELTY_SCHEMA, "novelty_check")
+                                        NOVELTY_SCHEMA, "novelty_check", model=self.teacher.checker_for(self.teacher.model))
             novelty = parse_novelty(raw)
         except (TeacherError, ValueError) as error:
             self.status = f"Scout paused: {error}"
             self._set_after(time.time() + getattr(error, "retry_after", ERROR_BACKOFF))
             return {"error": self.status}
         entry = {"track": track, "idea": idea["idea"], "rationale": idea["rationale"], "idea_formula": idea["formula"],
-                 "idea_check": idea["idea_check"], "idea_value": idea["idea_value"], "idea_test": idea["idea_test"],
-                 "search_terms": idea["search_terms"]}
+                 "idea_derivation": idea["derivation"], "idea_limit": idea["limit"], "idea_check": idea["idea_check"], "idea_value": idea["idea_value"], "idea_test": idea["idea_test"],
+                 "search_terms": idea["search_terms"], **({"repeats": repeat} if repeat else {})}
         with self.lock, self.db:
             row = self.db.execute("INSERT INTO scout_ideas(at,entry,context,novelty,related) VALUES (?,?,?,?,?) RETURNING id",
                                   (at, json.dumps(entry), json.dumps(context), json.dumps(novelty), json.dumps(related))).fetchone()
         self.status = f"Last idea at {at[11:16]} UTC."
         self._set_after(time.time() + INTERVAL)
         return {"id": row[0], "at": at, "entry": entry, "novelty": novelty}
+
+    def _repeat(self, idea):
+        import precheck
+
+        draft = {"idea": idea["idea"], "idea_check": idea["idea_check"], "idea_value": idea["idea_value"],
+                 "idea_formula": idea["formula"]}
+        found = precheck.repeats(draft, precheck.failed_ideas(self.research.entries(200) + self.entries(200)))
+        return found[0] if found else None
 
     def attach_idea_result(self, idea_id, result):
         with self.lock, self.db:

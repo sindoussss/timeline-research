@@ -82,10 +82,10 @@ class LabMemoryTests(unittest.TestCase):
         rule = "rule: Use hbar, never h, in idea_formula."
         context = {"lab_memory": [rule] + [f"advice: note {i} " + "x" * 200 for i in range(20)],
                    "reviewer_feedback": "y" * 9000, "new_proposals": [{"title": "z" * 300}] * 5}
-        small, cloud = research.journal_prompt(context, 6000), research.cloud_journal_prompt(context)
+        small, cloud = research.journal_prompt(context, 8000), research.cloud_journal_prompt(context)
         self.assertIn(rule, small)
         self.assertNotIn("y" * 9000, small)       # Too big to fit with the rules, so the feedback goes first.
-        self.assertLessEqual(len(small.encode("utf-8")), 6000)
+        self.assertLessEqual(len(small.encode("utf-8")), 8000)
         self.assertIn(rule, cloud)
         self.assertIn("note 19", research.cloud_journal_prompt({**context, "reviewer_feedback": "short"}))
 
@@ -101,8 +101,29 @@ class LabMemoryTests(unittest.TestCase):
             self.assertIn("Ruled out", memories[0]["text"])
             lab.record_cycle({"name": "causality_check", "status": "pass"}, "Another.", {}, manual=True)
             context = lab.research.journal_context("", lab.cycles)
-            self.assertTrue(any(item.startswith("dead end:") for item in context["lab_memory"]))
+            # Provenance: the dead end names the check that produced it and records that check's code version.
+            self.assertTrue(any(item.startswith("dead end (ruled out by check #") for item in context["lab_memory"]))
             self.assertIn("lab_memory", research.journal_prompt(context))
+            self.assertEqual(memories[0]["digest"], __import__("experiments").tool_digest(memories[0]["tool"]))
+
+    def test_dead_ends_from_a_changed_check_are_retired(self):
+        with tempfile.TemporaryDirectory() as directory, closing(Lab(Path(directory))) as lab:
+            store = lab.research
+            store.add_memory("dead end", "A 1 m throat cannot stay open. Ruled out: too short.", "j", "now",
+                             tool="wormhole_qei", check_id=5, digest="old-version")
+            store.add_memory("dead end", "Rocket at 0.5c exhaust. Ruled out: mass ratio too high.", "j", "now",
+                             tool="relativistic_rocket", check_id=6, digest="current")
+            retired = store.retire_stale_memories(lambda tool: "current")
+            self.assertEqual(retired, 1)
+            self.assertEqual([m["text"][:6] for m in store.memories() if m["active"]], ["Rocket"])
+
+    def test_advice_is_labelled_unverified_and_can_be_rolled_back(self):
+        with tempfile.TemporaryDirectory() as directory, closing(Lab(Path(directory))) as lab:
+            store = lab.research
+            store.add_memory("advice", "Always compare with the strongest Casimir data.", "teacher", "2026-01-02")
+            self.assertEqual(store.memory_block(count_use=False), ["unverified advice: Always compare with the strongest Casimir data."])
+            self.assertEqual(store.retire_advice_since("2026-01-01"), 1)
+            self.assertEqual(store.memory_block(count_use=False), [])
 
     def test_teacher_advice_is_remembered_and_forget_works_through_the_api(self):
         with tempfile.TemporaryDirectory() as directory:

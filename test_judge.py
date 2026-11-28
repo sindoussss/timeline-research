@@ -17,6 +17,7 @@ from test_research import QUIET
 from test_scout import NEW, fake_groq
 
 HOLDS = {"idea_holds": "yes", "idea_is_known": "possibly new"}
+SEARCHED = {"idea_is_known": "possibly new", "closest_work": "none", "papers_searched": 3}
 
 
 def reply(verdict, chunks=()):
@@ -56,12 +57,12 @@ class LadderWithJudgeTests(unittest.TestCase):
                                                          "closest_work": "Visser 1995"})
         self.assertEqual(known["level"], 4)
         self.assertIn("Visser 1995", known["status"])
-        top = ladder.climb(self.entry, HOLDS, None, {"idea_holds": "yes", "idea_is_known": "possibly new", "sources": []})
+        top = ladder.climb(self.entry, HOLDS, SEARCHED, {"idea_holds": "yes", "idea_is_known": "possibly new", "sources": []})
         self.assertEqual(top["level"], 5)
         self.assertEqual(top["judge"]["idea_is_known"], "possibly new")
 
     def test_without_a_judge_the_ladder_works_as_before(self):
-        self.assertEqual(ladder.climb(self.entry, HOLDS, None, None)["level"], 5)
+        self.assertEqual(ladder.climb(self.entry, HOLDS, SEARCHED, None)["level"], 5)
 
 
 class JudgeFlowTests(unittest.TestCase):

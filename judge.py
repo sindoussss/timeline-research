@@ -29,8 +29,21 @@ class JudgeError(Exception):
         self.quota = quota
 
 
+# What success means on each track, so a future-travel idea is not judged as a failed trip to the past.
+TRACK_GOALS = {
+    "past": "This idea is on the past track: its goal is to get a single bit received before it was sent. A "
+            "simulation or model of a time loop does not count as actual backward transfer.",
+    "future": "This idea is on the future track: its goal is to send a person or a probe years into the future, "
+              "which time dilation already allows; judge whether this way of doing it is physically sound and "
+              "buildable.",
+    "new physics": "This idea is on the new-physics track: it proposes a change to a known law that must agree with "
+                   "real measurements; judge whether the change is consistent and testable.",
+}
+
+
 def judge_prompt(position, item, teacher_result, related=(), search=True):
     entry = item.get("entry") or {}
+    track = position.get("track") or "past"
     case = {
         "idea": position["idea"], "formula": position.get("formula"), "rationale": entry.get("rationale"),
         "lab_checks": item.get("idea_result"),
@@ -40,8 +53,8 @@ def judge_prompt(position, item, teacher_result, related=(), search=True):
     how = ("Use Google Search to look for prior work on this specific idea, and also use the related papers."
            if search else "Use the related papers found by the lab and your own knowledge to look for prior work.")
     return (
-        "You are an independent referee for a small AI research lab studying whether a signal or traveller can reach "
-        "its own past. Judge the idea below strictly against established physics. " + how + " "
+        "You are an independent referee for a small AI research lab. " + TRACK_GOALS.get(track, TRACK_GOALS["past"])
+        + " Judge the idea against that goal and strictly against established physics. " + how + " "
         "Another AI reviewer's view is included; reach your own conclusion.\n"
         "Reply with ONLY a JSON object with these keys: "
         '"idea_holds": "yes" or "no" (is it consistent with established physics and the lab checks?), '

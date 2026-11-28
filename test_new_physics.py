@@ -74,7 +74,7 @@ class NewPhysicsFlowTests(unittest.TestCase):
             for _ in range(4):
                 tracks.append(lab.research.journal_track())
                 lab.research.save_entry("2026-01-01T00:00:00+00:00", json.loads(JOURNAL), {}, 0)
-            self.assertEqual(tracks, ["past", "future", "new physics", "past"])
+            self.assertEqual(tracks, ["past", "future", "past", "new physics"])   # The past track is primary.
             self.assertIn("track_this_hour", research.journal_prompt({"track_this_hour": "new physics"}))
 
     def test_new_physics_idea_climbs_to_step_three(self):
@@ -106,16 +106,18 @@ class NewPhysicsFlowTests(unittest.TestCase):
     def test_each_entry_revises_the_last_idea_on_its_own_track(self):
         with tempfile.TemporaryDirectory() as directory, closing(Lab(Path(directory))) as lab:
             store = lab.research
-            for track, idea, tool in (("past", "Past idea.", "wormhole_qei"), ("future", "Future idea.", "light_sail"),
-                                      ("new physics", "New idea.", "new_physics")):
+            for track, idea, tool in (("past", "Past idea.", "wormhole_qei"), ("future", "Future idea.", "light_sail")):
                 store.save_entry("2026-01-01T00:00:00+00:00", {**json.loads(JOURNAL), "idea": idea, "idea_check": tool},
                                  {"track_this_hour": track}, 0)
             store.attach_idea_result(1, {"status": "pass", "verdict": "ruled out", "summary": "Throat too wide."})
+            store.attach_idea_result(2, {"status": "pass", "verdict": "beyond today", "summary": "Sail too fast."})
             lab.record_cycle({"name": "causality_check", "status": "pass"}, "Interval.", {}, manual=True)
             context = store.journal_context("2000-01-01T00:00:00+00:00", 1)
             self.assertEqual(context["track_this_hour"], "past")
             self.assertEqual((context["previous_idea"], context["previous_idea_entry"]), ("Past idea.", 1))
             self.assertEqual(context["previous_idea_check"], "Throat too wide.")
+            # The two directions share findings: the past entry sees the future track's latest result.
+            self.assertEqual([f["idea"] for f in context["findings_from_other_tracks"]], ["Future idea."])
             self.assertIn("revise: your idea and formula this hour are the corrected version",
                           research.journal_prompt(context))
             # Older entries without a stored track are placed by the calculation they chose.
@@ -172,7 +174,7 @@ class NegativeEnergyCheckTests(unittest.TestCase):
                 self.assertEqual(past_check(formula)["verdict"], "unreadable")
 
     def test_new_physics_turns_alternate_direction(self):
-        self.assertEqual([research.new_physics_tool(n) for n in (2, 5, 8, 11)],
+        self.assertEqual([research.new_physics_tool(n) for n in (3, 7, 11, 15)],
                          [research.NEW_PHYSICS, research.NEW_PHYSICS_PAST] * 2)
         prompt = scout.idea_prompt({}, "new physics", research.NEW_PHYSICS_PAST)
         self.assertIn(research.KNOWN_CASIMIR_LAW, prompt)

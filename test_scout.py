@@ -10,10 +10,12 @@ import scout
 from lab import Lab
 from test_research import QUIET, WORMHOLE, store
 
-IDEA = {"idea": "A sub-Planck throat stabilised by Casimir layers stays inside the quantum energy bound.",
-        "rationale": "Below the bound radius the allowed duration exceeds the crossing time.",
-        "formula": "tau = (3*hbar*G*b**2/(4*pi*c**7))**(1/4)", "idea_check": "wormhole_qei", "idea_value": 1e-36,
-        "idea_test": "Ruled out if the duration ratio drops below one.", "search_terms": "wormhole quantum inequality Planck throat"}
+IDEA = {"idea": "A probe orbiting a supermassive black hole at five horizon radii ages more slowly than Earth.",
+        "rationale": "Gravitational time dilation grows near the horizon while tides stay gentle for a huge mass.",
+        "formula": "tau = (3*hbar*G*b**2/(4*pi*c**7))**(1/4)",
+        "derivation": "rho = c**4/(8*pi*G*b**2); tau = (3*hbar*G*b**2/(4*pi*c**7))**(1/4)", "limit": "b -> 0: tau = 0",
+        "idea_check": "black_hole_time", "idea_value": 5,
+        "idea_test": "Ruled out if the orbit is unstable or the tides are too strong.", "search_terms": "wormhole quantum inequality Planck throat"}
 NEW = {"idea_is_known": "possibly new", "closest_work": "Ford and Roman 1996", "reason": "No exact match."}
 KNOWN = {"idea_is_known": "well known", "closest_work": "Ford and Roman 1996, PRD 53, 5496", "reason": "This is their bound."}
 HOLDS = {"verdict": "agree", "physics_errors": "none", "idea_assessment": "Consistent at Planck scale.",
@@ -49,7 +51,7 @@ class ScoutTests(unittest.TestCase):
             store(lab, WORMHOLE)
             self.run_scout(lab, NEW)
             idea = lab.scout.entries()[0]
-            self.assertEqual(idea["idea_result"]["verdict"], "passes")
+            self.assertEqual(idea["idea_result"]["verdict"], "within reach")
             self.assertEqual(idea["idea_result"]["formula"]["verdict"], "units ok")
             self.assertTrue(any(paper["title"] == "Live arXiv wormhole paper" for paper in idea["related"]))
             position = next(row for row in lab.ladders() if row["source"] == "scout")

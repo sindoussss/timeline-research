@@ -117,7 +117,7 @@
 
   <div class="abstract">
     <h2>Abstract</h2>
-<p>TimeLine is an automated research laboratory that runs around the clock on one consumer laptop. It studies a single question: what does physics allow in the way of time travel? The laboratory searches the literature, sorts papers into a map of proposals, and has a language model write one journal entry every hour. Each speculative idea in that journal is turned into a calculation that can rule it out. Ideas fall into three tracks: travel to the past, practical travel to the future, and new physics. A new-physics idea changes a known law by adding a term with a dimensionless strength \(k\). It is accepted for testing only if setting \(k=0\) gives back the known law, and real measurements then limit how large \(k\) can be (six clock experiments for the clock law, three Casimir-force experiments for negative energy). Ideas climb an eight-step evidence ladder. Steps 6 to 8 need people and experiments, so the software never awards them. This report covers the architecture, data model, algorithms and implementation, together with a suite of 185 tests, live runs of the two writing models (gpt-oss-120b and a local Qwen3 4B), five days of operating data (2,780 sandboxed calculations, 9,001 paper records and 23 journal entries) and the problems we found along the way. No idea got past step 3 during that period, and one that had reached step 3 through a check that could not fail was moved back down. We claim no discovery. What we offer is a working loop that tests every idea and records why each one was rejected.</p>
+<p>TimeLine is a research program that runs unattended on one laptop and asks what physics allows in the way of time travel. It searches the literature, sorts the papers it finds into a map of proposals, and once an hour has a language model write a journal entry. Any idea in that entry has to name a calculation that could rule it out, and the laboratory runs it. Ideas belong to one of three tracks: getting to the past, getting a person to the future, and new physics. A new-physics idea modifies a known law by adding a term with a dimensionless strength \(k\). We only test it if \(k=0\) recovers the known law, and we then use real data to bound \(k\): six clock experiments for the clock law and three Casimir-force experiments for negative energy. Ideas move up an eight-step evidence ladder, of which the software can award only the first five. Here we describe the design, data model, algorithms and implementation, and report 185 tests, live runs of the two writing models (gpt-oss-120b and a local Qwen3 4B), five days of operation (2,780 sandboxed calculations, 9,001 paper records, 23 journal entries) and the problems we ran into. Nothing got past step 3. One idea did reach step 3, but only through a check that could not fail, and we moved it back. We are not reporting a discovery. The result is a loop that tests every idea and keeps a record of why each one was rejected.</p>
   </div>
 
   <figure class="teaser">
@@ -183,9 +183,9 @@
 <!-- ============================== 1 INTRODUCTION ============================== -->
 <h1 class="chapter" id="c1"><span class="num">Chapter 1</span>Introduction</h1>
 
-<p>Travel into the future is established physics. A clock that moves fast, or sits deep in a gravitational field, runs slow compared with a distant one. This has been measured with ions, muons, rockets, satellites and stars [1–6]. Travel into the past is another matter. General relativity has solutions that contain closed timelike curves, but the best-studied ways of building one need negative energy in amounts and arrangements that quantum field theory appears to forbid [10–14, 21].</p>
+<p>Getting to the future is not in doubt. Clocks that move fast, or sit deep in a gravitational field, fall behind clocks that do not, and this has been measured with ions, muons, rockets, satellites and stars [1–6]. The past is harder. General relativity allows spacetimes with closed timelike curves, but the constructions people have studied most need negative energy of a kind and amount that quantum field theory seems to rule out [10–14, 21].</p>
 
-<p>Between those two facts there is plenty of room for speculation, and language models can fill it quickly. They are much weaker at noticing that an idea has inconsistent units, contradicts a measurement or repeats one that already failed. We built TimeLine to do that checking. It runs on one laptop, asks a language model for ideas, and drops any idea that a calculation, a measurement or a reviewer can rule out.</p>
+<p>That leaves a lot of room for speculation, and a language model will fill it with ideas faster than anyone can check them. What a model does badly is notice its own errors: units that do not match, a result that contradicts a measurement, an idea that already failed last week. TimeLine is our attempt to do that checking automatically. It runs on one laptop, takes ideas from a language model, and throws out anything that a calculation, a measurement or a reviewer can rule out.</p>
 
 <h2>1.1 Research questions</h2>
 <ol>
@@ -204,7 +204,7 @@
 
 <h2>1.3 Scope and non-claims</h2>
 <div class="note">TimeLine claims no discovery. When an idea "passes" a check, it means only that the measurements and calculations held by the laboratory have not ruled it out. A discovery would require step 8 of the ladder, confirmation by experiment, and the software never marks steps 6 to 8.</div>
-<p>The calculators give order-of-magnitude estimates based on published arguments and contain no new derivations. The numbers in this report come from the code it describes or from the laboratory's database, as it stood on 27 November 2026 at 15:38 UTC. Figures quoted from other work are cited.</p>
+<p>The calculators are order-of-magnitude estimates built on published arguments; we did not derive anything new in them. Numbers in this report were produced by the code we describe or read from the laboratory's database on 27 November 2026 at 15:38 UTC, except where another paper is cited.</p>
 
 <h2>1.4 Organisation</h2>
 <p>Chapter 2 summarises the physics the laboratory relies on, Chapter 3 presents the design with UML diagrams, and Chapter 4 gives the algorithms. Chapter 5 describes the implementation. Chapter 6 reports tests and results, and Chapter 7 the problems we met. Chapters 8 and 9 discuss limitations and future work.</p>
@@ -220,7 +220,7 @@
 <h2 id="s2-2">2.2 Light cones and causality</h2>
 <p>Two events separated by \(\Delta t\) and \(\Delta x\) have the invariant interval</p>
 \[ s^{2} \;=\; c^{2}\Delta t^{2}-\Delta x^{2}. \tag{2.2}\]
-<p>When \(s^{2}>0\) the events are timelike separated, and a signal slower than light can link them. When \(s^{2}<0\) they are spacelike separated and no signal can. A worldline that comes back to its own past is called a closed timelike curve (CTC). Flat spacetime does not allow one, so any such curve requires curvature. The laboratory's <code>causality_check</code> benchmark computes this interval for fixed test events. It is the calculation run most often (527 times; Section 6.4).</p>
+<p>For \(s^{2}>0\) the two events are timelike separated and something slower than light can travel from one to the other. For \(s^{2}<0\) they are spacelike separated and nothing can. A worldline that returns to its own past is a closed timelike curve (CTC). These do not exist in flat spacetime, so a CTC always involves curvature. The <code>causality_check</code> benchmark evaluates this interval for a fixed pair of events; it is the laboratory's most frequent calculation, with 527 runs (Section 6.4).</p>
 
 <figure>
 <svg class="diagram" viewBox="0 0 600 250" aria-label="Light cone">
@@ -240,7 +240,7 @@
 </figure>
 
 <h2 id="s2-3">2.3 Travel to the past and its obstacles</h2>
-<p>The routes to the past that the laboratory tests either need negative energy or assume that a time loop already exists. The calculators on the past track are built on the results below.</p>
+<p>Each past-track calculator corresponds to one of the obstacles below. The ideas it tests either need negative energy or take a time loop as given.</p>
 <h3>Wormholes and quantum energy inequalities</h3>
 <p>A traversable wormhole with throat radius \(b\) and zero tidal force needs, at its throat, a negative energy density of magnitude [12]</p>
 \[ |\rho| \;=\; \frac{c^{4}}{8\pi G b^{2}}. \tag{2.3}\]
@@ -251,15 +251,15 @@
 <h3>Casimir energy</h3>
 <p>The standard laboratory example of negative energy is the Casimir effect. Between ideal conducting plates a distance \(a\) apart, the energy density is</p>
 \[ \rho_{\text{Cas}}(a) \;=\; -\frac{\pi^{2}\hbar c}{720\,a^{4}}, \tag{2.5}\]
-<p>and the force it predicts has been confirmed with sphere-plate and parallel-plate experiments [7–9]. For Eq. (2.5) to supply what Eq. (2.3) demands of a 1 m throat, the plates would have to be \(3.1\times10^{-18}\) m apart, far closer than the size of an atom (Table 6.3).</p>
+<p>and sphere-plate and parallel-plate experiments have measured the force it predicts [7–9]. If we ask Eq. (2.5) to provide the energy density Eq. (2.3) needs for a 1 m throat, the plates come out \(3.1\times10^{-18}\) m apart, much less than an atomic spacing (Table 6.3).</p>
 
 <h3>Warp drives and time loops</h3>
 <p>Pfenning and Ford showed that quantum inequalities force the wall of an Alcubierre bubble to be at most about \(100\,v\,\ell_P\) thick, so the required negative energy is enormous [14]. For self-consistency inside a time loop, Deutsch's condition</p>
 \[ \rho_{\text{CTC}} \;=\; U\,\rho_{\text{CTC}}\,U^{\dagger} \tag{2.6}\]
-<p>has a solution for a qubit in every case, including cases where no classical bit value is consistent [13]. That matters later, because a check built on Eq. (2.6) can never reject an idea (Section 7.2). Hawking's chronology protection conjecture holds that the laws of physics stop closed timelike curves from appearing [21].</p>
+<p>can always be solved for a qubit, even when no classical bit value is consistent [13]. We come back to this in Section 7.2, because it means a check based on Eq. (2.6) cannot reject anything. Hawking conjectured that the laws of physics prevent closed timelike curves from forming at all [21].</p>
 
 <h2 id="s2-4">2.4 Practical travel to the future</h2>
-<p>For the future, the difficulty is engineering. Giving a ship of mass \(m\) a Lorentz factor \(\gamma\) takes a kinetic energy of \((\gamma-1)mc^{2}\). A rocket with exhaust speed \(v_e\) reaches, in one burn, \(\Delta v = c\tanh\!\left(\tfrac{v_e}{c}\ln\tfrac{m_0}{m_1}\right)\). A clock in circular orbit at \(x=r/r_s\) horizon radii from a black hole runs at \(\sqrt{1-3/(2x)}\) times the rate of a distant clock, and the orbit is stable when \(x\ge 3\). The future-track calculators implement these relations (Table 4.2). The light-sail calculator follows the scenario described by Lubin [24].</p>
+<p>Travel to the future is limited by engineering. A ship of mass \(m\) at Lorentz factor \(\gamma\) carries kinetic energy \((\gamma-1)mc^{2}\). After one burn, a rocket with exhaust speed \(v_e\) reaches \(\Delta v = c\tanh\!\left(\tfrac{v_e}{c}\ln\tfrac{m_0}{m_1}\right)\). On a circular orbit at \(x=r/r_s\) horizon radii from a black hole, a clock runs at \(\sqrt{1-3/(2x)}\) of the rate of a distant one, and only orbits with \(x\ge 3\) are stable. The future-track calculators implement these formulas (Table 4.2); the light-sail case follows Lubin [24].</p>
 
 <!-- ============================== 3 DESIGN ============================== -->
 <h1 class="chapter" id="c3"><span class="num">Chapter 3</span>System Design</h1>
@@ -279,7 +279,7 @@
 </tbody></table></div>
 
 <h2 id="s3-2">3.2 Architecture</h2>
-<p>Figure 3 shows the components. A <code>Lab</code> object runs one scheduler thread and serves the dashboard over HTTP at 127.0.0.1:8765. Three language models take part. Qwen3 4B Instruct [25] runs locally: it classifies papers, reviews calculations and writes the journal when the cloud is unavailable. gpt-oss-120b [26], hosted by Groq, writes the journal, acts as teacher and drives the idea scout. Gemini 3.5 Flash-Lite judges ideas that reach step 3. Calculations run in a separate Python process.</p>
+<p>The components are shown in Figure 3. A <code>Lab</code> object owns a single scheduler thread and a small HTTP server for the dashboard at 127.0.0.1:8765. We use three language models. Qwen3 4B Instruct [25] runs on the laptop's GPU; it classifies papers, reviews calculations, and writes the journal if the cloud model is unavailable. gpt-oss-120b [26], through Groq, normally writes the journal and also serves as teacher and idea scout. Gemini 3.5 Flash-Lite acts as judge for ideas at step 3. Every calculation runs in its own Python process.</p>
 
 <figure>
 <svg class="diagram" viewBox="0 0 600 395" aria-label="Component diagram">
@@ -408,7 +408,7 @@
   <li><b>Future.</b> How could a person actually be sent years ahead? Checks: energy for a speed, relativistic rocket fuel, laser light sail, and an orbit near a supermassive black hole.</li>
   <li><b>New physics.</b> A proposed change to a known law with a new dimensionless strength \(k\). New-physics turns alternate between the clock law of Eq. (2.1), aimed at the future, and the Casimir law of Eq. (2.5), aimed at the past: the check for turn \(n\) is <code>new_physics</code> if \(\lfloor n/3\rfloor\) is even and <code>new_physics_past</code> otherwise.</li>
 </ul>
-<p>The next entry <i>on the same track</i> judges each idea. It is shown the idea, its formula and the result of the check, and it has to keep, revise or drop it (Section 7.2 explains why the track matters). The writer is also given five puzzles drawn from real physics (Appendix A, Table A.3). One is marked as already resolved so that new ideas do not build on it.</p>
+<p>An idea is judged by the next journal entry <i>on the same track</i>, which sees the idea, its formula and the outcome of its check and must keep, revise or drop it (Section 7.2 explains why the same track matters). The writer also gets five puzzles from real physics (Appendix A, Table A.3); one of them is already solved and is marked that way, so that ideas do not lean on it.</p>
 
 <h2 id="s3-5">3.5 The evidence ladder</h2>
 <p>Every idea is placed on an eight-step ladder (Figure 6). The software checks steps 1 to 5. Steps 6 to 8 depend on a person or a laboratory, and the software never sets them.</p>
@@ -444,7 +444,7 @@
 <h1 class="chapter" id="c4"><span class="num">Chapter 4</span>Methods and Algorithms</h1>
 
 <h2 id="s4-1">4.1 Scheduling under resource guards</h2>
-<p>One loop calls <code>_tick()</code> repeatedly and sleeps for 5 s whenever there was nothing to do. A tick first checks the guards and then runs the first job that is due, following a fixed order of priority (Algorithm 1). Jobs that only use the network (teacher, journal, scout, judge and reports) come before GPU jobs. On the GPU, reviews and research jobs take turns so that neither is starved.</p>
+<p>A loop calls <code>_tick()</code> and sleeps for 5 s when there was no work. Each tick checks the guards and then starts whichever due job comes first in a fixed order (Algorithm 1). Jobs that only need the network, namely the teacher, journal, scout, judge and reports, are tried before anything that uses the GPU, and on the GPU, reviews and research jobs alternate.</p>
 
 <div class="algo">
 <div class="head"><b>Algorithm 1</b> Scheduler tick (<code>Lab._tick</code>)</div>
@@ -467,7 +467,7 @@
 <p>Two further guards run during every GPU job. The CPU load must stay below 65 %, sampled every 2 s. The GPU temperature, sampled every 0.6 s, stops the job at 90 °C and starts a 60-minute hold, which is released at 75 °C. Windows reports CPU throttling as a "performance limit": three consecutive readings below 85 % start a 15-minute hold, released above 95 %. Keep-awake is requested from Windows only while work can run.</p>
 
 <h2 id="s4-2">4.2 Writing a journal entry: check and fix</h2>
-<p>If there has been new activity, a journal entry is written about once an hour. The writer receives a context packet (Table 4.1) and has to reply with a JSON object that follows a fixed schema, with a length limit on each field. Before saving the entry, <code>precheck</code> looks for mechanical mistakes and lets the writer try to fix them, at most twice (Algorithm 2, Figure 7). A physics result, such as a wormhole throat that cannot stay open, does not count as a mistake, and the fix prompt tells the writer not to alter an input just to get around a physical limit.</p>
+<p>When there has been new activity, a journal entry is written roughly every hour. The writer is given a context packet (Table 4.1) and must answer with JSON in a fixed schema, each field with its own length limit. <code>precheck</code> then looks at the draft for mechanical mistakes and, if it finds any, gives the writer up to two attempts to fix them before the entry is saved (Algorithm 2, Figure 7). A physics result, for instance a throat that cannot stay open, is not treated as a mistake, and the fix prompt says explicitly not to change an input just to get past a physical limit.</p>
 
 <div class="tbl">
 <div class="tcap"><b>Table 4.1:</b> Context packet given to the journal writer (selected fields).</div>
@@ -561,7 +561,7 @@
 <p>A formula passes when both sides have the same dimension and it gives a finite real value at typical inputs (positive, in the case of masses, lengths and times). Passing shows only that the formula is well formed, and every summary says that "this does not make it true".</p>
 
 <h2 id="s4-4">4.4 Feasibility calculators</h2>
-<p>Each idea picks one calculator and one input. Table 4.2 lists the eight calculators used for ideas and the rule each applies. Seven more run on a schedule as clock and causality benchmarks. Every calculator reports a symbolic cross-check from SymPy next to its numbers.</p>
+<p>An idea chooses one calculator and gives it one input. The eight calculators available to ideas, and the rule each uses to reach a verdict, are in Table 4.2. Seven more run on a schedule as benchmarks for clocks and causality. All of them report a SymPy cross-check alongside the numbers.</p>
 <div class="tbl">
 <div class="tcap"><b>Table 4.2:</b> Idea calculators (<code>experiments.py</code>) and their verdict rules.</div>
 <table>
@@ -580,7 +580,7 @@
 <h2 id="s4-5">4.5 New physics I: the clock law</h2>
 <p>A new-physics idea for the future is a formula \(\tau_k(t,v,M,r)\) that contains a dimensionless strength \(k\) and uses only \(t, v, c, G, M, r, \hbar, k\). Let \(\tau_0\) be the formula at \(k=0\). Measurement \(i\) compares two clocks in states \(a_i\) and \(b_i\), so the formula predicts the ratio \(R_i(k)=\tau_k(b_i)/\tau_k(a_i)\). A measurement of kind <i>rate</i> constrains the ratio itself to a fractional precision \(\sigma_i\); a measurement of kind <i>shift</i> constrains the size of the effect, \(R_i-1\). Allowing two standard deviations, and working to first order in \(k\),</p>
 \[ k_i \;=\; \frac{2\sigma_i\,S_i}{\left|R_i'(0)\right|},\qquad S_i=\begin{cases}R_i(0) & \text{rate}\\ \left|R_i(0)-1\right| & \text{shift}\end{cases},\qquad k_{\max}=\min_i k_i . \tag{4.1}\]
-<p>We take the derivative numerically in mpmath with 60 significant digits, since some clock shifts are as small as \(10^{-15}\). A surviving idea counts for time travel only if, with \(k=\pm k_{\max}\), it shifts the clock rate by 1 % or more at one of two targets: a ship moving at \(0.99c\), or a clock held at three horizon radii from a black hole of \(4.1\times10^{6}\) solar masses.</p>
+<p>The derivative is evaluated numerically in mpmath at 60 significant digits, because some of the clock shifts involved are around \(10^{-15}\). If an idea survives, it still has to matter: at \(k=\pm k_{\max}\) it must change the clock rate by at least 1 % either for a ship at \(0.99c\) or for a clock held at three horizon radii from a black hole of \(4.1\times10^{6}\) solar masses.</p>
 
 <div class="algo">
 <div class="head"><b>Algorithm 4</b> Clock-law new-physics check (<code>_new_physics_check</code>)</div>
@@ -601,7 +601,7 @@
 <h2 id="s4-6">4.6 New physics II: negative energy</h2>
 <p>A new-physics idea aimed at the past is a formula \(\rho_k(a)\) for the energy density between plates, using only \(a, \hbar, c, G, k\), that must equal Eq. (2.5) at \(k=0\). The three Casimir experiments measure two different quantities. Sphere-plate experiments measure a force proportional to the energy per unit plate area, \(Q_{\text{force}}=\rho\,a\), via the proximity-force approximation. The parallel-plate experiment measures the pressure \(Q_{\text{pressure}}=-\,\mathrm{d}(\rho a)/\mathrm{d}a\). For each experiment and each gap \(a_j\) where its stated precision applies,</p>
 \[ s_{ij} \;=\; \left.\frac{\partial_k Q_i(a_j;k)}{Q_i(a_j;0)}\right|_{k=0},\qquad k_{\max}=\min_{i,j}\frac{2\sigma_i}{|s_{ij}|}. \tag{4.2}\]
-<p>Here the slope \(s_{ij}\) is computed <i>symbolically</i> with SymPy, unlike in Section 4.5. A term such as \((\ell_P/a)^{12}\) is about \(10^{-334}\) at \(a=0.1\,\mu\)m, far smaller than any practical numerical step (Section 7.2 describes the bug this caused). The check then sets \(k=\pm k_{\max}\), scans 41 plate gaps from \(10^{-10}\) m (about one atom) to \(10^{-6}\) m, takes the most negative energy density \(\rho^{*}\), and works out the smallest zero-tidal throat that density could hold open:</p>
+<p>In this check we compute the slope \(s_{ij}\) symbolically with SymPy rather than numerically. A term like \((\ell_P/a)^{12}\) is about \(10^{-334}\) at \(a=0.1\,\mu\)m, which no finite-difference step can resolve; Section 7.2 describes what went wrong before we changed this. With \(k=\pm k_{\max}\) the check then evaluates 41 plate gaps between \(10^{-10}\) m (roughly one atom) and \(10^{-6}\) m, takes the most negative energy density \(\rho^{*}\), and computes the smallest zero-tidal throat that it could keep open:</p>
 \[ b_{\min} \;=\; \sqrt{\frac{c^{4}}{8\pi G\,|\rho^{*}|}}\,. \tag{4.3}\]
 <p>To pass, \(b_{\min}\) must be 1 m or less, wide enough for a person. Known physics gives \(b_{\min}\approx1.05\times10^{15}\) m. The limit \(k_{\max}\) can be larger than a double-precision number can hold (Table 6.3 has \(6.3\times10^{331}\)), so it is kept in mpmath and saved as text.</p>
 
@@ -619,7 +619,7 @@
 <li>b_min ← √(c⁴ / (8πG|ρ*|))</li>
 <li><span class="k">return</span> passes <span class="k">if</span> b_min ≤ 1 m <span class="k">else</span> ruled out <span class="c">▷ pass carries two cautions</span></li>
 </ol></div>
-<p>A pass always comes with two warnings. The smallest gap measured in the table is 0.1 μm, so a term that only grows below that has not been tested there. And the check looks at the energy supply alone. Shaping the energy into a throat, satisfying quantum energy inequalities near boundaries and keeping the throat stable are separate problems that remain unsolved.</p>
+<p>Two warnings are attached to any pass. The table's smallest measured gap is 0.1 μm, so a term that only becomes large below that has never been tested. Also, the check only asks whether enough negative energy could be supplied. Whether it can be shaped into a throat, how quantum energy inequalities behave near boundaries, and whether such a throat would be stable are all separate questions with no answer yet.</p>
 
 <h2 id="s4-7">4.7 Climbing the ladder</h2>
 <div class="algo">
@@ -637,7 +637,7 @@
 </ol></div>
 
 <h2 id="s4-8">4.8 Memory, rules and the prompt budget</h2>
-<p>The memory store holds three kinds of note. A <i>dead end</i> is written when a calculation rules an idea out, <i>advice</i> comes from the teacher, and a <i>rule</i> records a mistake that keeps coming back. Advice and dead ends share a budget of 2,200 characters, and the least-used ones are retired first. Rules are listed first and are never retired automatically. Seven are active (Appendix B).</p>
+<p>Memory holds three kinds of note. Dead ends are written when a calculation rules an idea out. Advice comes from the teacher, and since it is a model's opinion, it is shown to the writer labelled as unverified. Rules describe mistakes that keep recurring. Advice and dead ends share a budget of 2,200 characters, with the least-used notes dropped first; rules are listed first and never dropped automatically. Seven rules were active at the snapshot (Appendix B).</p>
 <p>Both writers have a prompt budget of 12,000 bytes. If the context packet is too large, Algorithm 7 cuts background material first, so rules are the last thing removed.</p>
 <div class="algo">
 <div class="head"><b>Algorithm 7</b> Prompt trimming (<code>research.journal_prompt</code>)</div>
@@ -651,7 +651,7 @@
 </ol></div>
 
 <h2 id="s4-9">4.9 Training examples</h2>
-<p>The laboratory does not train any model. After each journal export and teacher check, <code>training.py</code> rebuilds two chat-format files that could later be used to fine-tune the local model with LoRA. A journal entry qualifies only if it contains an idea, the teacher agreed with it, its calculation ran, its formula passed the units check and, for new physics, the formula got as far as the measurement test. An idea that a calculation ruled out can still qualify, since the work behind it was sound. Paper classifications are exported in the form the teacher gave them. At the snapshot there were 73 classification examples and no journal examples (Section 6.4).</p>
+<p>No model is trained here. What the laboratory does is rebuild two chat-format files after every journal export and teacher check, so that the local model could be fine-tuned with LoRA later. A journal entry only goes into them if it has an idea, the teacher agreed with it, its calculation ran, its formula passed the units check and, for new physics, the formula reached the measurement test. Ideas that a calculation ruled out are allowed in, as long as the work was done properly. Paper classifications are stored as the teacher answered them. At the snapshot this gave 73 classification examples and no journal examples (Section 6.4).</p>
 
 <!-- ============================== 5 IMPLEMENTATION ============================== -->
 <h1 class="chapter" id="c5"><span class="num">Chapter 5</span>Implementation</h1>
@@ -692,7 +692,7 @@
 <h1 class="chapter" id="c6"><span class="num">Chapter 6</span>Testing and Evaluation</h1>
 
 <h2 id="s6-1">6.1 Automated test suite</h2>
-<p>The suite contains 185 tests in 24 files (Table 6.1). Where a test involves a model, a fixed answer stands in for it. Where it involves physics, the real sandbox runs. The whole suite passed on the final code, taking 119 to 171 s on the laptop. Two tests are occasionally unreliable: a sandbox timing test that passes when rerun, and a dashboard test whose local HTTP connection Windows sometimes dropped during heavy runs.</p>
+<p>There are 185 tests in 24 files (Table 6.1). Tests that would call a model use a fixed answer instead; tests of physics use the real sandbox. On the final code the whole suite passed, in 119 to 171 s on the laptop. Two tests are flaky. One is a sandbox timing test that passes on a second run. The other is a dashboard test whose local HTTP connection Windows occasionally dropped while the machine was under heavy load.</p>
 <div class="tbl">
 <div class="tcap"><b>Table 6.1:</b> Test suite by file.</div>
 <table>
@@ -728,7 +728,7 @@
 <tr><td>\(t\sqrt{1-2GM/rc^{2}-v^{2}/c^{2}+k\hbar/(Mcr)}\)</td><td>ruled out</td><td class="n">–</td><td colspan="2">not real when \(M=0\) (entry #21)</td></tr>
 <tr><td>\(t\sqrt{1-v^{2}/c^{2}}+k\,t\,(GM/rc^{2})^{2}\)</td><td>not testable</td><td class="n">–</td><td colspan="2">no measurement sees the term at first order</td></tr>
 </tbody></table></div>
-<p>The \(\gamma^{8}\) row shows why the choice of measurements matters. While the fastest clock in the table moved at 0.338c, this formula passed with a warning. Once the muons at 0.99942c were added, it was ruled out. The quartic-gravity term still passes because no clock has been measured close to a horizon. The gap is in the evidence, and the check reports it as it stands.</p>
+<p>Look at the \(\gamma^{8}\) row. Before we added the muon experiment, the fastest clock in the table moved at 0.338c, and this formula passed with a warning. With muons at 0.99942c in the table it is ruled out. The quartic gravity term, on the other hand, still passes, simply because nobody has measured a clock close to a horizon. That is a hole in the data, and the check reports it as one.</p>
 
 <div class="tbl">
 <div class="tcap"><b>Table 6.3:</b> Negative-energy check on reference formulas, and reference calculator outputs.</div>
@@ -762,7 +762,7 @@
 <tr><td style="white-space:nowrap">Qwen3 4B</td><td>same</td><td>imperative ("change idea_value to…")</td><td>both fixed in 1 round</td><td class="n">8.7 s</td></tr>
 <tr><td style="white-space:nowrap">Qwen3 4B</td><td>live, new-physics turn: wrong check, old dead-end term</td><td>track message, 2 rounds</td><td>right law and check; one genuine units error left</td><td class="n">9.0 + 9.0 s</td></tr>
 </tbody></table></div>
-<p>In the 6,144-token window, Qwen's full journal prompt came to between 11,771 and 11,954 bytes and held all seven rules and every memory note. The old 2,048-token window had room for only two rules. A full journal run took 9.2 to 26.7 s, within the 52 s limit. We also ran the quick checks on past drafts. They flagged all five mechanical mistakes we tried (an input out of range, an unknown symbol, wrong units, a term that breaks when \(M=0\), and the time-loop check used on its own) and left two genuine physics results alone (a 1 m throat and a quadratic-speed clock term).</p>
+<p>With a 6,144-token window, Qwen's full journal prompt was 11,771 to 11,954 bytes long and included all seven rules and every memory note. In the old 2,048-token window only two rules fitted. A complete journal run took between 9.2 and 26.7 s, inside the 52 s limit. We also ran the quick checks over old drafts from the journal. They caught all five mechanical mistakes we tried: an input out of range, an unknown symbol, wrong units, a term that breaks at \(M=0\), and the time-loop check used on its own. They did not flag the two real physics results we included, a 1 m throat and a quadratic speed term in the clock law.</p>
 
 <h2 id="s6-4">6.4 Operational results</h2>
 <p>Table 6.5 and Figure 8 summarise five days of operation. The first scheduled calculation ran on 22 November 2026, and the first journal entry was written on 25 November.</p>
@@ -804,14 +804,14 @@
 <figcaption><b>Figure 8:</b> (a) Outcome of the calculation attached to each journal entry; "no check" covers entries without an idea or written before idea checks existed. (b) The teacher's agreement with the journal writer, with Qwen's paper classifications and with the scout. (c) Ladder positions of the 19 ideas.</figcaption>
 </figure>
 
-<p>Three things stand out. The first is how often the errors were mechanical. The teacher disagreed with 12 of the 21 journal entries it checked, and most failures in Figure 8(a) come from units, symbols and inputs more than from physics. That led to check and fix, which only reached the journal on the last day. The second is that the teacher corrected the local model's paper classification in 52 of 73 checks (71 %). Those corrections now serve as training examples. The third is that no idea got past step 3. The only idea at step 3 at the snapshot, entry #23 (an orbit near a supermassive black hole), was stopped by the judge for a reason that turned out to be a fault in the system (Section 7.3).</p>
+<p>Most of the errors we saw were mechanical. The teacher disagreed with 12 of the 21 journal entries it reviewed, and the failures in Figure 8(a) are mostly about units, symbols and inputs, with physics a minor factor. This is what led us to add check and fix, but it only reached the journal on the final day. The local model's paper classifications were also often wrong: the teacher corrected 52 of 73 (71 %), and those corrections are now training examples. Finally, no idea got beyond step 3. The one idea sitting at step 3 at the snapshot, entry #23 (an orbit near a supermassive black hole), was stopped by the judge, and when we looked into why, we found a fault in our own setup (Section 7.3).</p>
 
 <h3>Lesson experiment</h3>
 <p>Qwen's reviews of calculations are randomly assigned to prompts with or without saved lessons. By the snapshot, 7 reviews with lessons and 1 without had been scored (mean scores 0.67 and 1.00). The laboratory requires 10 in each group before comparing them, so we draw no conclusion.</p>
 
 <!-- ============================== 7 PROBLEMS ============================== -->
 <h1 class="chapter" id="c7"><span class="num">Chapter 7</span>Problems Encountered and Resolutions</h1>
-<p>Leaving the system running revealed problems that the tests had not predicted. Table 7.1 lists them, and Sections 7.1 to 7.3 look more closely at the most instructive. Most of the code fixes are covered by a regression test.</p>
+<p>The tests did not anticipate several of the problems we hit once the system had been running for a while. Table 7.1 lists them all. We discuss three in more detail below because they taught us the most. Most of the code fixes now have regression tests.</p>
 
 <div class="tbl split">
 <div class="tcap"><b>Table 7.1:</b> Problems found while running TimeLine.</div>
@@ -835,37 +835,37 @@
 <tr><td>15</td><td>Qwen chose <code>casimir_throat</code> for a clock idea</td><td>Small model ignores the track</td><td>Track message; the lab assigns the check</td></tr>
 <tr><td>16</td><td>Empty fix message for <code>G a</code></td><td>Parse errors arrive in another field</td><td>Fallback to the error detail; writing hint</td></tr>
 <tr><td>17</td><td>Measurement rows could not be verified</td><td>Abstracts lacked a precision or were behind a login</td><td>Only verified rows used; Bailey et al. checked on NASA ADS</td></tr>
-<tr><td>18</td><td>Valid future idea rejected (entry #23)</td><td>Judge prompt assumes every idea is about the past</td><td><i>Open</i></td></tr>
+<tr><td>18</td><td>Valid future idea rejected (entry #23)</td><td>Judge prompt assumes every idea is about the past</td><td>Judge told each idea's track and goal (after the snapshot)</td></tr>
 <tr><td>19</td><td>Teacher review is weak for its own entries</td><td>Writer and teacher are the same model</td><td>Independent judge at step 3; <i>open</i></td></tr>
 <tr><td>20</td><td>Idea text and input disagree (#22: 2π vs 180°; #23: \(4GM/c^{2}\) vs 4 \(r_s\))</td><td>Input chosen separately from the text</td><td>Rule added; <i>not checked automatically</i></td></tr>
 <tr><td>21</td><td>Documentation said gaps to 10 μm</td><td>Comment did not match the loop (to 1 μm)</td><td>Corrected while writing this report</td></tr>
 </tbody></table></div>
 
 <h2>7.1 The silent prompt budget</h2>
-<p>The local model first ran with a 2,048-token window, and the journal prompt was capped at 4,800 bytes. As the instructions grew to cover three tracks and two new-physics checks, they alone reached 3,509 bytes. The trimming code responded by dropping the whole memory list from every entry. No error appeared anywhere. The advice and dead ends the laboratory had been saving simply never reached the writer. We made three changes: rules are now trimmed last (Algorithm 7), the cloud writer has a 12,000-byte budget, and Qwen writes the journal in a 6,144-token window. A regression test checks that rules survive trimming.</p>
+<p>At first the local model had a 2,048-token window and the journal prompt was capped at 4,800 bytes. As we added instructions for three tracks and two new-physics checks, the instructions alone grew to 3,509 bytes, and the trimming code started removing the entire memory list from every entry. There was no error message. The laboratory kept saving advice and dead ends, and none of it ever reached the writer. We changed three things: rules are now the last thing trimmed (Algorithm 7), the cloud writer has a 12,000-byte budget, and Qwen writes the journal with a 6,144-token window. A regression test now checks that rules survive trimming.</p>
 
 <h2>7.2 Checks that cannot fail, and loops that do not close</h2>
-<p>Entry #22 proposed a closed timelike curve in which a qubit is rotated on each pass, and tested it with <code>ctc_qubit</code>. It reached step 3, "survives known limits". But Deutsch's condition, Eq. (2.6), can be satisfied for any unitary, so this check passes whatever it is given. It also takes for granted that the loop exists, which is the very thing physics resists. A check that cannot reject anything should not move an idea up the ladder, and such ideas now stop at step 2. The same entry also described "a full 2π rotation" while supplying 180° as the input, which is a different case (problem 20).</p>
-<p>Learning had a related flaw in its structure. The journal changes track every hour, yet each entry judged the idea in the entry just <i>before</i> it, which always belonged to a different track. A failed idea was therefore never revised from within its own line of work. Each entry now judges the last idea on its own track. Entry #23 was the first written this way, and it dropped the light-sail idea from entry #20.</p>
-<p>The negative-energy check had a numerical form of the same blindness. Its first version estimated the slope in Eq. (4.2) with a numerical derivative. For a term proportional to \((\ell_P/a)^{12}\), the slope at 0.1 μm is around \(10^{-334}\), the finite-difference step returned zero, and a steeply growing term was labelled "not testable". The slope is now computed exactly.</p>
+<p>Entry #22 proposed a closed timelike curve that rotates a qubit on every pass and tested it with <code>ctc_qubit</code>, which put it at step 3, "survives known limits". The problem is that Deutsch's condition, Eq. (2.6), can be satisfied for any unitary, so the check passes every input. On top of that, it assumes the loop is already there, and building the loop is exactly what physics makes difficult. We decided that a check which cannot reject anything should not lift an idea, and these ideas now stop at step 2. The same entry also talked about "a full 2π rotation" but used 180° as the input, which is a different case (problem 20).</p>
+<p>A similar flaw affected how the journal learned. The track changes every hour, but each entry was judging the idea from the entry immediately before it, which was always on a different track. So a failed idea was never revised by the track that understood it. Now each entry judges the most recent idea on its own track. Entry #23 was the first written this way, and it dropped the light-sail idea from entry #20.</p>
+<p>The negative-energy check had the same kind of blind spot, in numerical form. Our first version estimated the slope in Eq. (4.2) with a numerical derivative. For a term proportional to \((\ell_P/a)^{12}\) the slope at 0.1 μm is about \(10^{-334}\), the finite difference came out as zero, and a term that grows very fast at small gaps was reported as "not testable". We now compute the slope exactly.</p>
 
 <h2>7.3 A reviewer with the wrong question</h2>
-<p>Entry #23 proposed a long stay in a stable orbit at four horizon radii from a supermassive black hole. This is a reasonable idea for the future track, and its calculation marked it "within reach". The Gemini judge rejected it, writing that "it only lets travelers jump forward into Earth's future, not travel backward into their own past". The explanation lies in the judge's prompt, which describes a laboratory studying "whether a signal or traveller can reach its own past" and never mentions the idea's track. The judge answered the question it was asked. The question did not fit this idea. The fault is still open: the prompt needs to state the track and what success means on it.</p>
+<p>Entry #23 suggested staying for a long time in a stable orbit four horizon radii from a supermassive black hole. That is a sensible future-track idea, and its calculation put it "within reach". The Gemini judge rejected it anyway, saying that "it only lets travelers jump forward into Earth's future, not travel backward into their own past". When we read the judge's prompt, the reason was obvious: it described the laboratory as studying "whether a signal or traveller can reach its own past" and said nothing about tracks. The judge answered the question we had asked; it was the wrong question for this idea. It was still open at the snapshot. Shortly afterwards we changed the prompt so that it states the idea's track and what success means on that track, and added a test for it.</p>
 
 <!-- ============================== 8 DISCUSSION ============================== -->
 <h1 class="chapter" id="c8"><span class="num">Chapter 8</span>Discussion and Limitations</h1>
 
 <h2>8.1 Answers to the research questions</h2>
-<p><b>RQ1.</b> Within limits, yes. Since idea checks were introduced, each journal idea has been attached to a calculation or to a recorded reason why none could run. The results, including 2,780 calculations of which 21 failed, are stored and can be audited. The hard part was seldom the physics. It was turning free text into a valid check, with correct units, symbols, inputs and calculator.</p>
-<p><b>RQ2.</b> Yes, for laws with few parameters and measurements that cover them. The clock-law check gives the expected verdicts on the reference formulas, and adding the muon storage-ring measurement changed a verdict where we expected it to. The checks also state their limits: they report "not testable" when no measurement is sensitive to a term, and they warn when a target lies outside the measured range.</p>
-<p><b>RQ3.</b> Many of the most serious problems were silent. A prompt budget discarded memory, the track rotation broke revision, one check could not fail, a derivative underflowed and a reviewer was asked the wrong question. None of these raised an error. We found them by comparing what the system produced with what it was meant to do, which is a good reason to keep every answer in full.</p>
+<p><b>RQ1.</b> Mostly, yes. Since we introduced idea checks, every journal idea has been linked either to a calculation or to a recorded reason why the calculation could not run, and all 2,780 calculations, 21 of them failed, are stored where they can be checked. The physics was rarely the hard part. Turning free text into a valid check was: getting the units, symbols, inputs and choice of calculator right.</p>
+<p><b>RQ2.</b> For laws with few parameters and data that cover them, yes. The clock-law check gives the verdicts we expected on the reference formulas, and when we added the muon storage-ring measurement, the verdict that changed was the one we expected to change. The checks are also clear about what they cannot do. They say "not testable" when no measurement is sensitive to a term, and they warn when a target lies outside the range of the data.</p>
+<p><b>RQ3.</b> The problems that worried us most were the quiet ones: a prompt budget that threw away memory, a track rotation that stopped revision, a check that always passed, a derivative that underflowed to zero, and a reviewer given the wrong question. None of them produced an error. We only found them by reading what the system produced and comparing it with what we meant it to do, which is why we keep every answer in full.</p>
 
 <h2>8.2 Limitations</h2>
 <ul>
   <li><b>Small evidence tables.</b> There are six clock measurements and three Casimir measurements. Some candidates were left out because their abstracts gave no precision. Clocks in strong gravity and Casimir forces below 0.1 μm are not covered.</li>
   <li><b>First-order bounds.</b> Equations (4.1) and (4.2) limit \(k\) only to first order. A term that first appears at second order is reported as not testable and gets no bound.</li>
   <li><b>Idealisations.</b> The Casimir law used here assumes ideal plates and the proximity-force approximation, whereas the experiments compare their data with corrections for finite conductivity and temperature. The wormhole calculations are order-of-magnitude arguments.</li>
-  <li><b>Reviewers.</b> The teacher and the main writer are the same model, and the judge was not told which track an idea belonged to (Section 7.3). Agreement between models is not evidence that they are right.</li>
+  <li><b>Reviewers.</b> The teacher and the main writer are the same model, and during the observation period the judge was not told which track an idea belonged to (Section 7.3). Agreement between models is not evidence that they are right.</li>
   <li><b>Short observation period.</b> The data cover five days and 23 journal entries, and check and fix was active only on the last day. We have not yet measured whether the fixes improve the ideas.</li>
   <li><b>Single machine.</b> The laptop's guards limit throughput, and the sandbox time limit caused three checks to fail under load.</li>
 </ul>
@@ -875,10 +875,11 @@
 
 <!-- ============================== 9 CONCLUSION ============================== -->
 <h1 class="chapter" id="c9"><span class="num">Chapter 9</span>Conclusion and Future Work</h1>
-<p>TimeLine suggests that a small, unattended laboratory can hold a language model to account on physics. Ideas are turned into calculations, proposed laws have to survive real measurements, and nothing is labelled a discovery. Over five days the system ran 2,780 calculations, collected 9,001 paper records and wrote 23 journal entries. No idea went past step 3, which is unsurprising in a field where known physics stands against travel to the past. So far the most useful products are the record of why ideas failed and the list of quiet failures in the system itself.</p>
+<p>Our experience with TimeLine suggests that a small laboratory running on its own can keep a language model honest about physics, provided every idea is turned into a calculation, proposed laws are checked against data, and nothing is allowed to be called a discovery. In five days it ran 2,780 calculations, collected 9,001 paper records and wrote 23 journal entries. No idea went past step 3, which is what we would expect in an area where known physics argues against travel to the past. So far, the most useful things it has produced are its record of why ideas failed and the list of quiet failures we found in the system itself.</p>
+<h2>After the snapshot: one bit to the past</h2>
+<p>After the period covered here, we made a narrower question the laboratory's main direction: can a single bit be received before it was sent, even by a tiny fraction of a second? The past track now gets every other journal entry, and three checks were added for it. The first, a no-signalling check [27], confirms that Bob's statistics on half of an entangled pair do not depend on Alice's choice of measurement, so entanglement on its own cannot carry the bit. The second asks whether one bit-carrying photon could pass through a wormhole throat. Ford and Roman's bound keeps a throat open only below \(7.9\times10^{-36}\) m, while a photon small enough to fit avoids collapsing into a black hole only above \(4.05\times10^{-35}\) m, so in this order-of-magnitude argument no throat size works. Even an open throat would still need a time offset between its mouths to reach the past [28]. The third models Lloyd's postselected time loop [29]. In the model the bit arrives intact, but a laboratory simulation keeps only the runs that succeed, chosen after both times have passed, so it is recorded as a simulation and cannot lift an idea above step 2. Each entry now also receives the latest checked findings from the other tracks, and the teacher's advice reaches the writer labelled as unverified. None of this has produced a positive result, and we do not expect it to soon.</p>
 <h2>Future work</h2>
 <ol>
-  <li>Tell the judge each idea's track and what success means on it (problem 18).</li>
   <li>Check automatically that the text of an idea matches the input to its calculation (problem 20).</li>
   <li>Use a teacher model that is different from the writer (problem 19).</li>
   <li>Add strong-gravity clock measurements and Casimir measurements below 0.1 μm, each checked against its source paper.</li>
@@ -915,6 +916,9 @@
 <li>Lubin, P. (2016). A roadmap to interstellar flight. arXiv:1604.01356.</li>
 <li>Yang, A., Li, A., Yang, B., et al. (2025). Qwen3 technical report. arXiv:2505.09388.</li>
 <li>OpenAI, Agarwal, S., et al. (2025). gpt-oss-120b &amp; gpt-oss-20b model card. arXiv:2508.10925.</li>
+<li>Ghirardi, G. C., Rimini, A., &amp; Weber, T. (1980). A general argument against superluminal transmission through the quantum mechanical measurement process. <i>Lettere al Nuovo Cimento</i>, 27, 293–298. doi:10.1007/BF02817189</li>
+<li>Morris, M. S., Thorne, K. S., &amp; Yurtsever, U. (1988). Wormholes, time machines, and the weak energy condition. <i>Physical Review Letters</i>, 61, 1446–1449. doi:10.1103/PhysRevLett.61.1446</li>
+<li>Lloyd, S., Maccone, L., Garcia-Patron, R., Giovannetti, V., et al. (2011). Closed timelike curves via postselection: Theory and experimental test of consistency. <i>Physical Review Letters</i>, 106, 040403. doi:10.1103/PhysRevLett.106.040403</li>
 </ol></div>
 
 <!-- ============================== APPENDICES ============================== -->

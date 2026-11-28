@@ -1028,9 +1028,20 @@ function renderJournal() {
     `${text(teacher.model)} · ${teacher.keys} key${teacher.keys === 1 ? "" : "s"} · Map: ${rate(teacher.agreement?.ledger)} · ` +
     `Journal: ${rate(teacher.agreement?.journal)}. ${text(teacher.status)}`);
   const saved = snapshot?.training;
+  const bench = snapshot?.reliability;
+  const runs = list(bench?.runs);
+  const progress = bench?.in_progress;
+  write("reliability-status", !bench ? "" : bench.running ? "Reliability test running (hidden answers)." :
+    (progress ? `Reliability test in progress: ${progress.done} of ${progress.total} questions asked; it runs in parts on ` +
+      "different days. " : "") +
+    (!runs.length ? (progress ? "" : "Reliability test: not run yet. It runs weekly with hidden answers, with and without the lab's memory.") :
+    `Last reliability test (hidden answers): ${Math.round(runs[0].with_memory * 100)}% with the lab's memory, ` +
+    `${Math.round(runs[0].without_memory * 100)}% without` +
+    (runs.length > 1 ? `; previous ${Math.round(runs[1].with_memory * 100)}% / ${Math.round(runs[1].without_memory * 100)}%.` : ".")));
   write("training-status", !saved ? "" :
-    `Training examples for a later Qwen fine-tune: ${saved.journal} journal and ${saved.ledger} map examples saved ` +
-    `(goal about ${saved.goal}). Only work that passed every check is kept. Nothing is trained yet.`);
+    `Training examples for a later Qwen fine-tune: ${saved.journal} good journal and ${saved.ledger} map examples ` +
+    `(goal about ${saved.goal}), ${saved.mistakes ?? 0} labelled mistakes and ${saved.pairs ?? 0} fixed drafts. ` +
+    `${text(saved.readiness || "")} Nothing is trained yet.`);
   const judge = snapshot?.judge;
   write("judge-status", !judge ? "" : !judge.enabled ? `Gemini judge: ${text(judge.status)}` :
     `Gemini judge (${text(judge.model)}${judge.google_search === false ? ", without Google Search on this plan" : ""}): ` +

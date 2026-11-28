@@ -18,7 +18,10 @@ from urllib.request import ProxyHandler, Request, build_opener
 import research
 
 ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
-DEFAULT_MODEL = "openai/gpt-oss-120b"
+DEFAULT_MODEL = "openai/gpt-oss-120b"          # The cloud writer: journal entries, scout ideas, fixes.
+# The teacher must not share the writer's blind spots, so it checks with a model from another family:
+# gpt-oss-120b (OpenAI) writes, Qwen3.8 27B (Alibaba) checks it; gpt-oss checks the local Qwen's work.
+INDEPENDENT_MODEL = "qwen/qwen3.8-27b"
 STRICT_MODELS = frozenset({"openai/gpt-oss-120b", "openai/gpt-oss-20b"})
 INTERVAL = 15 * 60          # One check every 15 minutes, about 96 short requests a day.
 ERROR_BACKOFF = 15 * 60
@@ -151,6 +154,8 @@ def call_groq(key, model, prompt, schema, name, max_tokens=2000):
         body["response_format"] = {"type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": schema}}
         body["reasoning_effort"] = "medium"
     else:
+        if model.startswith("qwen/"):
+            body["reasoning_format"] = "hidden"   # Keep the model's thinking out of the JSON answer.
         body["response_format"] = {"type": "json_object"}
         body["messages"][1]["content"] += "\nReturn a JSON object matching this schema: " + json.dumps(schema)
     request = Request(ENDPOINT, data=json.dumps(body).encode("utf-8"), method="POST",
@@ -185,6 +190,7 @@ class Teacher:
         self.db, self.lock, self.directory = db, lock, directory
         self.research_store = research_store  # When set, the teacher's disagreements correct the map.
         self.keys, self.model = self._load_config()
+        self.checker_model = self._load_checker()
         self.key_blocked = [0.0] * len(self.keys)
         self.status = "" if self.keys else "Add groq-key.txt to the data folder to turn on the teacher check."
         with lock, db:
@@ -197,6 +203,23 @@ class Teacher:
             row = db.execute("SELECT value FROM settings WHERE key='teacher_after'").fetchone()
         self.after = float(json.loads(row[0])) if row else 0.0
         self.last_kind = None
+
+    def _load_checker(self):
+        """The independent teacher model (groq-teacher-model.txt overrides the default)."""
+        try:
+            candidate = (self.directory / "groq-teacher-model.txt").read_text(encoding="utf-8").strip()
+            if MODEL_PATTERN.fullmatch(candidate):
+                return candidate
+        except (OSError, UnicodeDecodeError):
+            pass
+        return INDEPENDENT_MODEL
+
+    def checker_for(self, written_by):
+        """A model from a different family than whoever wrote the work being checked."""
+        family = lambda model: str(model or "").split("/")[0].casefold() or "qwen-local"
+        if family(written_by) in ("qwen", "qwen-local", "unknown"):
+            return self.model if family(self.model) != "qwen" else self.checker_model
+        return self.checker_model if family(self.checker_model) != family(written_by) else self.model
 
     def _load_config(self):
         keys, model = [], DEFAULT_MODEL
@@ -255,15 +278,17 @@ class Teacher:
             options.reverse()
         return options[0] if options else (None, None)
 
-    def _call(self, prompt, schema, name, max_tokens=None):
-        """Try each key in order, skipping keys that are resting after a rate limit or rejection."""
+    def _call(self, prompt, schema, name, max_tokens=None, model=None):
+        """Try each key in order, skipping keys that are resting after a rate limit or rejection.
+
+        model: the model to ask; the writer (self.model) by default."""
         extra = {"max_tokens": max_tokens} if max_tokens else {}
         last_error = None
         for index, key in enumerate(self.keys):
             if time.time() < self.key_blocked[index]:
                 continue
             try:
-                return call_groq(key, self.model, prompt, schema, name, **extra), index
+                return call_groq(key, model or self.model, prompt, schema, name, **extra), index
             except TeacherError as error:
                 if not error.rotate:
                     raise
@@ -286,7 +311,8 @@ class Teacher:
             if kind == "ledger":
                 paper = json.loads(row["paper"])
                 prompt = ledger_request(paper, dict(row))
-                raw, key_index = self._call(prompt, LEDGER_SCHEMA, "ledger_check")
+                checker = self.checker_for("qwen-local")          # The map is classified by the local Qwen.
+                raw, key_index = self._call(prompt, LEDGER_SCHEMA, "ledger_check", model=checker)
                 result = parse_ledger(raw)
                 student = {key: row[key] for key in ("mechanism", "requires", "blocker", "stance")}
                 ref, input_text = row["paper_id"], research.ledger_prompt(paper)
@@ -294,7 +320,8 @@ class Teacher:
             elif kind == "scout":
                 item = {"entry": json.loads(row["entry"]),
                         "idea_result": json.loads(row["idea_result"]) if row["idea_result"] else None}
-                raw, key_index = self._call(scout_request(item), JOURNAL_SCHEMA, "scout_check")
+                checker = self.checker_for(self.model)            # Scout ideas come from the cloud writer.
+                raw, key_index = self._call(scout_request(item), JOURNAL_SCHEMA, "scout_check", model=checker)
                 result = parse_journal(raw)
                 student, ref, input_text = item["entry"], str(row["id"]), scout_request(item)
                 label = f"scout idea #{row['id']}"
@@ -302,7 +329,8 @@ class Teacher:
                 item = {"context": json.loads(row["context"]), "entry": json.loads(row["entry"]),
                         "idea_result": json.loads(row["idea_result"]) if row["idea_result"] else None}
                 prompt = journal_request(item)
-                raw, key_index = self._call(prompt, JOURNAL_SCHEMA, "journal_check")
+                checker = self.checker_for(item["context"].get("written_by") or "qwen-local")
+                raw, key_index = self._call(prompt, JOURNAL_SCHEMA, "journal_check", model=checker)
                 result = parse_journal(raw)
                 student, ref, input_text = item["entry"], str(row["id"]), research.journal_prompt(item["context"])
                 label = f"journal entry #{row['id']}"
@@ -314,18 +342,18 @@ class Teacher:
         self.status = f"Last check used key {key_index + 1} of {len(self.keys)}."
         with self.lock, self.db:
             self.db.execute("INSERT OR REPLACE INTO teacher_checks(at,kind,ref,verdict,result,model) VALUES (?,?,?,?,?,?)",
-                            (at, kind, ref, result["verdict"], json.dumps(result), self.model))
-        self._append_example({"at": at, "kind": kind, "model": self.model, "input": input_text,
+                            (at, kind, ref, result["verdict"], json.dumps(result), checker))
+        self._append_example({"at": at, "kind": kind, "model": checker, "input": input_text,
                               "student": student, "teacher": result})
         if kind == "journal" and self.research_store is not None and result.get("advice"):
             self.research_store.add_memory("advice", result["advice"], f"teacher on journal entry #{ref}", at)
         if kind == "ledger" and result["verdict"] == "disagree" and self.research_store is not None:
-            self.research_store.apply_correction(ref, result["corrected"], self.model, at)
+            self.research_store.apply_correction(ref, result["corrected"], checker, at)
             label += " and corrected the map"
 
         self._set_after(time.time() + INTERVAL)
         who = "the scout" if kind == "scout" else "Qwen"
-        return f"Teacher ({self.model}) {result['verdict']}s with {who} on {label}."
+        return f"Teacher ({checker}) {result['verdict']}s with {who} on {label}."
 
     def _append_example(self, record):
         try:
@@ -373,7 +401,8 @@ class Teacher:
             agreement[kind] = {"checks": len(verdicts),
                                "agree_rate": round(recent.count("agree") / len(recent), 2) if recent else None}
         next_at = datetime.fromtimestamp(self.after, UTC).isoformat(timespec="seconds") if self.after > time.time() else None
-        return {"enabled": self.enabled, "model": self.model, "keys": len(self.keys), "status": self.status,
+        return {"enabled": self.enabled, "model": f"{self.model} writes · {self.checker_model} checks",
+                "writer": self.model, "checker": self.checker_model, "keys": len(self.keys), "status": self.status,
                 "next_check": next_at, "agreement": agreement,
                 "recent": [{**{key: row[key] for key in ("id", "at", "kind", "ref", "verdict", "model")},
                             "result": json.loads(row["result"])} for row in rows[:8]]}

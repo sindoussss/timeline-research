@@ -47,7 +47,8 @@ class ClockToolTests(unittest.TestCase):
         self.assertEqual([tool["id"] for tool in catalog], [
             "gravity_clock", "velocity_clock", "causality_check", "round_trip_clock", "orbit_clock",
             "target_clock_offset", "eccentric_orbit_clock",
-            "wormhole_qei", "casimir_throat", "ctc_qubit",
+            "wormhole_qei", "casimir_throat", "ctc_qubit", "no_signal_qubit", "wormhole_bit", "pctc_bit",
+            "gott_strings", "kerr_ctc", "time_machine_horizon",
             "time_jump_energy", "relativistic_rocket", "light_sail", "black_hole_time", "warp_wall_qei",
         ])
         for tool in catalog:

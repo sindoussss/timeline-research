@@ -4,6 +4,8 @@ Steps 1-5 are checked automatically. Steps 6-8 need people and experiments, so t
 marks them as reached. Reaching step 5 means "worth showing a physicist", never "a discovery".
 """
 
+from experiments import _PLANCK_LENGTH
+
 STEPS = (
     (1, "Idea written down", "Qwen proposed an idea in the journal."),
     (2, "Makes sense", "Its units add up and its numbers are not nonsense."),
@@ -19,11 +21,15 @@ FUTURE_TOOLS = ("time_jump_energy", "relativistic_rocket", "light_sail", "black_
 WORTH_SHOWING = 5
 # The time-loop paradox check assumes a loop already exists, and Deutsch's rule finds a consistent state for every
 # qubit rotation, so it can never rule an idea out. It cannot lift an idea to "survives known limits" on its own.
-LOOP_ONLY_TOOLS = ("ctc_qubit",)
+LOOP_ONLY_TOOLS = ("ctc_qubit", "pctc_bit")
 LOOP_ONLY_TEXT = ("Its only calculation was the time-loop paradox check, which cannot rule an idea out: it assumes "
                   "the loop already exists, and Deutsch's rule finds a consistent quantum state for every case. To "
-                  "reach step 3 a past idea must pass a check of how the loop is made: wormhole_qei, casimir_throat, "
-                  "warp_wall_qei or new_physics_past.")
+                  "reach step 3 a past idea must pass a check of how the loop is made: casimir_throat, "
+                  "warp_wall_qei, gott_strings, kerr_ctc, time_machine_horizon or new_physics_past.")
+WORMHOLE_TOOLS = ("wormhole_qei", "wormhole_bit")
+SIMULATION_TEXT = ("Its only calculation was a simulation of Lloyd's postselected time loop. A simulation keeps the "
+                   "runs that work after both times have passed, so it never shows a bit received before it was sent. "
+                   "To reach step 3 the idea needs a check of a physical channel, such as wormhole_bit, or new physics.")
 
 
 def _isnone(value):
@@ -44,12 +50,21 @@ def climb(item, teacher_result, novelty=None, judge=None):
     formula = result.get("formula") or {}
     tool_ran = bool(result.get("tool")) and result.get("status") not in (None, "not run")
     tool_verdict = result.get("verdict") if result.get("tool") else None
+    throat = (result.get("inputs") or {}).get("throat_radius_m")
+    if result.get("tool") in WORMHOLE_TOOLS and isinstance(throat, (int, float)) and throat < _PLANCK_LENGTH:
+        tool_verdict = "outside known physics"
 
     level, stopped, waiting = 1, None, None
     # Step 2: units and numbers make sense.
     if formula:
-        if formula.get("verdict") == "units ok":
+        derivation = result.get("derivation")
+        if formula.get("verdict") == "units ok" and derivation and derivation.get("verdict") != "follows":
+            stopped = ("It gives no derivation the lab can check: " if derivation.get("verdict") == "missing"
+                       else "Its derivation does not hold: ") + str(derivation.get("summary", ""))
+        elif formula.get("verdict") == "units ok":
             level = 2
+        elif formula.get("verdict") == "wrong factor":
+            stopped = "Its formula has the wrong size: " + str(formula.get("summary", ""))
         else:
             stopped = "Its formula does not make sense: " + str(formula.get("summary", "the check failed."))
     elif tool_ran and result.get("status") == "pass":
@@ -64,12 +79,14 @@ def climb(item, teacher_result, novelty=None, judge=None):
             stopped = "No lab calculation tested it against known limits."
         elif tool_verdict in ("ruled out", "check failed"):
             stopped = "A lab calculation ruled it out: " + str(result.get("summary", ""))
+        elif tool_verdict == "outside known physics":
+            stopped = "It works below the Planck length, where no tested physics applies: " + str(result.get("summary", ""))
         elif tool_verdict == "not testable":
             stopped = "No measurement in the lab's table can test it: " + str(result.get("summary", ""))
         elif tool_verdict == "beyond today":
             stopped = "A lab calculation says it is beyond today's means: " + str(result.get("summary", ""))
         elif result.get("tool") in LOOP_ONLY_TOOLS:
-            stopped = LOOP_ONLY_TEXT
+            stopped = SIMULATION_TEXT if result.get("tool") == "pctc_bit" else LOOP_ONLY_TEXT
         else:
             level = 3
     # Steps 4 and 5: the teacher, and the independent Gemini judge when one is configured.
@@ -97,8 +114,11 @@ def climb(item, teacher_result, novelty=None, judge=None):
                     stopped = f"{who} says this idea is {known}" + (f": {closest}" if closest else ".")
                     break
             if not stopped:
-                if (teacher_result.get("idea_is_known") == "possibly new"
-                        and (novelty or {}).get("idea_is_known") in (None, "possibly new")
+                # Step 5 needs a real search of earlier papers; a model's memory alone is not enough.
+                if novelty is None:
+                    waiting = "Waiting for the search of earlier papers."
+                elif (teacher_result.get("idea_is_known") == "possibly new"
+                        and novelty.get("idea_is_known") == "possibly new"
                         and (judge is None or judge.get("idea_is_known") == "possibly new")):
                     level = 5
                 else:

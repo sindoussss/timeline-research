@@ -28,7 +28,8 @@ class ProblemTests(unittest.TestCase):
 
     def test_physics_results_are_not_mistakes(self):
         ruled_out = {**BASE, "idea": "A 1 m throat.", "idea_check": "wormhole_qei", "idea_value": 1.0,
-                     "idea_formula": "rho = -hbar*c/b**4"}
+                     "idea_formula": "rho = -hbar*c/b**4", "idea_derivation": "E = hbar*c/b; rho = -hbar*c/b**4",
+                     "idea_limit": "b -> oo: rho = 0"}
         self.assertEqual(precheck.problems(ruled_out), [])
         clock = {**BASE, "idea": "Clock.", "idea_check": "new_physics", "idea_value": 0,
                  "idea_formula": "tau = t*sqrt(1 - 2*G*M/(r*c**2) - v**2/c**2)*(1 + k*v**2/c**2)"}

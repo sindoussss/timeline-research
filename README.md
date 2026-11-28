@@ -11,7 +11,7 @@ TimeLine is a self-checking AI research laboratory that runs on one laptop, arou
 ## At a glance
 
 - **Three research tracks**, taken in turn: the past (wormholes, warp bubbles, time loops), the future (rockets, light sails, black-hole orbits), and new physics.
-- **Every idea is tested.** Formulas are checked for units in a sandbox. Each idea runs one calculator, and the calculators are order-of-magnitude estimates from published arguments.
+- **Every idea is tested.** Formulas are checked for units in a sandbox. A formula for a quantity the lab already knows (photon energy in a throat, Casimir or throat energy density, clock time, Schwarzschild radius) is also compared with the lab's own: exact laws must match exactly, estimates within a factor of 4. A wrong number in front stops the idea at step 2, because units alone cannot catch it. Each idea runs one calculator, and the calculators are order-of-magnitude estimates from published arguments.
 - **New physics against real data.** A proposed change to the clock law is bounded by six clock experiments, from lithium ions at 0.338c to muons at γ = 29.33 and the star S2. A proposed change to the Casimir law is bounded by three force experiments.
 - **Check and fix.** Mechanical mistakes (units, symbols, inputs, the wrong check) are caught and sent back to the writer before an idea is saved.
 - **An eight-step evidence ladder.** Steps 1 to 5 are automatic, with a teacher model, a prior-work search and an independent judge. Steps 6 to 8 need people and experiments.
@@ -61,8 +61,8 @@ The **Journal** tab and `lab-journal.md`, next to `research-memory.md`, are the 
 In other free GPU slots, Qwen classifies one new time-travel paper at a time using fixed choices: its approach, what it needs, the main known obstacle, and whether it claims to avoid that obstacle. Papers that claim to avoid an obstacle appear under **Worth reading**. They also add a search phrase. Every other cycle searches a phrase from this pool instead of the topic's fixed query. A phrase that finds no new papers in 10 searches is retired.
 
 **Time-travel calculators.** Four sandbox tools test proposals for reaching the past. Each is an order-of-magnitude estimate from a published argument, checked against a separate closed-form reference:
-- **Wormhole vs. the quantum energy limit** (Ford and Roman 1996): can a throat of a given radius stay open? A metre-wide throat fails by about 10¹⁸. Only throats below about half a Planck length pass.
-- **Casimir plates for a wormhole:** the plate gap needed to supply a throat's negative energy density.
+- **Wormhole vs. the quantum energy limit** (Ford and Roman 1996): can a throat of a given radius stay open? A metre-wide throat fails by about 10¹⁸. The bound is satisfied only below about half a Planck length. No tested physics applies below the Planck length, so such a throat is labelled "outside known physics" and stays at step 2. The one-bit wormhole check does the same.
+- **Casimir plates for a wormhole:** the plate gap needed to supply a throat's negative energy density. It passes only if the plates are at least an atom apart **and** the quantum energy limit lets the throat stay open. Plates an atom apart need a throat above about 10¹⁵ m, and the limit allows only sub-Planck throats, so no throat passes.
 - **Time-loop paradox for one qubit** (Deutsch 1991): whether a consistent classical history or a consistent quantum (Deutsch) history exists.
 - **Warp bubble wall and energy** (Pfenning and Ford 1997): the maximum wall thickness and the negative energy a 100 m bubble needs.
 
@@ -156,13 +156,56 @@ New-physics turns alternate between the clock law above (future) and the negativ
 
 A pass carries two cautions. The closest gap measured in the table is 0.1 µm, so ideas that only grow at smaller gaps are untested there. The check also tests only the energy supply: shaping that energy into a throat, quantum energy inequalities and stability are separate unsolved problems. Decca et al. (2007) is not included, because its abstract gives no precision figure.
 
+## Primary direction: one bit to the past
+
+The past track asks a narrow question: can a single bit be received before it was sent, even by a tiny fraction of a second? It gets every other journal entry (rotation past, future, past, new physics), and the scout follows the same rotation. The writer may draw on quantum information, retrocausality, closed timelike curves, wormholes, negative energy, spacetime topology, quantum gravity and chronology protection, and may challenge accepted assumptions. Every idea must still name a check that could rule it out.
+
+Three calculators test the ways a bit could travel backwards:
+
+| Check | What it computes | Result so far |
+|---|---|---|
+| `no_signal_qubit` | Bob's statistics on half of a Bell pair for two measurement choices by Alice (Ghirardi, Rimini and Weber 1980) | Identical for every choice: entanglement alone carries no bit, forwards or backwards |
+| `wormhole_bit` | Whether a throat can stay open under Ford and Roman's bound and still pass one bit-carrying photon without that photon collapsing into a black hole | Open only below 7.9 × 10⁻³⁶ m, photon fits only above 4.05 × 10⁻³⁵ m: no size does both |
+| `pctc_bit` | Lloyd's postselected time loop (Lloyd et al. 2011): the bit's fidelity in the model and the share of runs a laboratory simulation keeps | The model passes the bit, but a simulation keeps runs chosen after both times have passed, so it is labelled **simulated only** |
+
+Three more calculators cover the time loops that general relativity allows without a hand-built wormhole, and the moment a wormhole would become a time machine. These are the routes physicists actually argue about:
+
+| Check | What it computes | Result |
+|---|---|---|
+| `gott_strings` | The speed two cosmic strings need to make a time loop, γ sin(4πGμ/c²) > 1 (Gott 1991) | At the heaviest tension the microwave background allows (Gμ/c² ≈ 1.5 × 10⁻⁷, Planck 2013) they need γ ≈ 5 × 10⁵. Such a pair has a total momentum faster than light, so it can't be built from ordinary matter (Carroll, Farhi and Guth 1992; Deser, Jackiw and 't Hooft 1992): **ruled out** |
+| `kerr_ctc` | Where time loops sit inside a spinning black hole of spin a* (equatorial plane) | Only at negative radius, behind the inner horizon. Mass inflation (Poisson and Israel 1990) and the breakdown of determinism there (Dafermos and Luk 2017) put them **outside known physics** |
+| `time_machine_horizon` | How long one wormhole mouth must travel at a given speed before the time offset reaches the light-crossing time of the gap (Morris, Thorne and Yurtsever 1988) | The machine forms, but the calculated vacuum energy grows without limit just before it does (Kim and Thorne 1991; Hawking 1992). Whether quantum gravity stops it is unknown: **outside known physics** |
+
+The Tipler cylinder has no calculator. Hawking's 1992 theorem already says a finite one would need negative energy, and the infinite one is not a physical object.
+
+**A simulation is never backward transfer.** `pctc_bit` and the older `ctc_qubit` are models of a time loop that already exists. An idea tested only with them stops at step 2 of the ladder, and the check-and-fix step tells the writer to choose a check of a physical channel instead. The judge is told each idea's track and what success means on it, so a future-travel idea is no longer marked down for not reaching the past.
+
+**The two directions share findings.** Each journal entry receives the latest checked ideas from the other tracks (`findings_from_other_tracks`). For example, the time dilation of a moving wormhole mouth, which a future-track calculation measures, is what a wormhole time machine would need for its time offset (Morris, Thorne and Yurtsever 1988).
+
+**Learning without learning mistakes.** Dead ends come from calculations, and rules from mistakes the checks caught; both are kept. The teacher's advice is a model's opinion, so it reaches the writer labelled as unverified advice. Progress is measured by what survives the ladder, not by how long the lab has run. It may run for months with every idea ruled out, and that record is still useful.
+
+## Scientific reliability
+
+These safeguards protect the lab from its own mistakes. None of them changes the mission, the eight-step ladder, the hardware guards or the steps that need people.
+
+- **Independent teacher.** The writer and the teacher come from different model families, so they don't share blind spots. gpt-oss-120b (OpenAI) writes journal entries and scout ideas, and Qwen3.8 27B (Alibaba) checks them. gpt-oss in turn checks the local Qwen's paper classifications and backup entries. Set `groq-teacher-model.txt` in the data folder to choose another checker.
+- **Knowledge provenance.** Each memory says how it is known. Rules come from mistakes the checks caught. Dead ends record the check that ruled the idea out, its ID and a fingerprint of that check's code. Teacher advice reaches the writer labelled as unverified advice. At startup the lab retires every dead end whose check has changed since it was written, so a bug fixed in a calculator can't keep steering research. Nothing a model says is ever promoted to a rule or a verified result automatically.
+- **Ideas must show a derivation.** Each idea with a formula gives 2 or 3 steps that lead to it (`idea_derivation`) and one limit it must reduce to (`idea_limit`, such as `v -> 0: tau = t`). The sandbox checks that each step has the right units, that the first step is not already the answer, that the last step equals the formula, and that the limit holds. A missing or failed derivation stops the idea before step 2, and the check-and-fix step sends it back to the writer first. The logic between steps is not checked, so a derivation that passes is only consistent, not proven. Entries written before this change are not marked down.
+- **No repeats of dead ends.** Before an idea is saved, it is compared with every earlier journal and scout idea whose calculation failed on physics grounds (ruled out, outside known physics, or beyond today). It counts as a repeat if it uses the same calculation with about the same input (within 10 %, or a factor of 3 for throat size and string tension), the same new-physics formula, or mostly the same words. The writer is told which entry it repeats and why that entry failed, and is asked for a different mechanism. Replayed on the first 33 journal entries, the check catches #29 and #31, which both reran #19's sub-Planck throat. An idea that failed only on a fixable formula is not a dead end.
+- **Derivation checker.** `experiments.run_derivation_check` runs in the sandbox. It tests whether a claimed formula equals a reference formula (symbolically, or else numerically at random points to 12 digits), whether it reduces correctly in named limits such as v → 0, M → 0 or r → ∞, and whether its units match. The benchmark grades formulas with it.
+- **Prior-work search for journal ideas.** Journal ideas at step 3 or higher are searched against the lab's library and live arXiv, and the independent model judges whether they are already known. Step 5 now requires this search; a model's memory alone is not enough.
+- **Hidden-answer benchmark** (`reliability_bench.py`). Once a week the writer answers 55 fresh questions of five kinds (12 derive, 12 compute, 7 detect, 16 judge, 8 evidence): derive a known formula, compute a number with randomly drawn inputs, spot whether an equation was deliberately broken, judge a claim, and recognise when the evidence is not enough. The answer keys live only in that module and never reach a prompt, the journal or the memory. Each question is asked with and without the lab's memory. The dashboard shows both scores over time, so you can see whether learning helps. A large gap between textbook recall and fresh numbers points to memorised answers. If memory makes the answers clearly worse (by more than 10 points), the teacher advice saved since the previous run is retired. With 55 questions, one wrong answer moves a score by about 2 points instead of 6. A run is asked in three parts of up to 20 questions, about a day apart, so it never takes more than a share of the daily Groq token allowance the journal writer also needs; the score is saved when the last part is done. Numerical questions state the constants they need, so the test measures physics, not recall of digits.
+
+**Not added: Lean 4.** Formal proof in Lean would verify the algebra of a derivation but not its physics, its physics library does not yet cover relativity or quantum energy inequalities, and models would have to write the proofs. It may be worth revisiting if the lab ever produces a derivation worth formalising.
+
 ## Check and fix before saving
 
 `precheck.py` runs quick checks on each draft journal idea before it is saved. It looks only for mechanical mistakes:
 - an input outside the calculator's range;
 - a formula with an unknown symbol or wrong units;
 - a new-physics formula that breaks before the measurement test;
-- a time-loop check, which cannot test the idea.
+- a time-loop check, which cannot test the idea;
+- a formula with the wrong number in front, a missing or failed derivation, or a repeat of a dead end.
 
 If it finds any, the writer gets its draft and the mistakes back. It has up to two rounds to fix them, and the version with the fewest mistakes is saved. Physics results, such as a throat that cannot stay open, are not mistakes, and the writer is told not to change an input just to pass a limit. The first draft and its mistakes are kept in the entry's context. The activity feed and the notebook say what was fixed. With gpt-oss each fix takes one more Groq call of about 3 s. With Qwen it takes one more GPU run of about 10 s.
 
@@ -189,11 +232,15 @@ A row can be added once those numbers come from the paper itself.
 
 **Rules.** Memory entries of kind `rule` describe mistakes the journal keeps making, such as wrong symbol names or wormhole sizes already ruled out. They are listed first in every journal prompt and given to the scout. They are never retired automatically. Both writers get prompts of up to 12,000 bytes, so they see all of the memory. When a prompt must be trimmed, rules are kept after other background is cut.
 
-**Training examples.** Nothing is trained. After each journal export and each teacher check, `training.py` rebuilds two chat-format files in `training/` in the data directory. They are ready for a later LoRA fine-tune of Qwen:
-- `qwen-journal.jsonl` holds journal entries that have an idea, that the teacher agreed with, whose idea calculation ran, and whose formula passed the units check. An idea that a calculation ruled out still counts.
+**Training examples.** Nothing is trained yet. After each journal export and each teacher check, `training.py` rebuilds these files in `training/` in the data directory, ready for a later LoRA fine-tune of the local Qwen:
+- `qwen-journal.jsonl` holds journal entries that have an idea, that the teacher agreed with, whose idea calculation ran, and whose formula and derivation passed. An idea that a calculation ruled out still counts: that is honest work.
 - `qwen-ledger.jsonl` holds paper classifications as the teacher answered them.
+- `qwen-journal-kto.jsonl` holds every judged entry labelled good or bad, in the unpaired format KTO fine-tuning reads. Bad means the teacher found errors, the formula had wrong units or the wrong number in front, the derivation failed, or a simulation was the idea's only test.
+- `qwen-journal-pairs.jsonl` holds preference pairs for DPO: a draft that check-and-fix caught (a repeat of a dead end, a wrong factor, a missing derivation) as "rejected", and the fixed entry the writer then saved as "chosen".
 
-`summary.json` counts both and lists why other entries were left out. The Learning page shows the counts. The goal is about 300 examples.
+The hidden-answer benchmark is never used for training, so it stays a fair test of any model that comes out. `summary.json` counts everything and lists why other entries were left out. The Learning page shows the counts and whether there is enough for a first fine-tune (about 300 good journal examples and 100 labelled mistakes).
+
+**Why nothing is trained yet.** Only 2 journal entries have passed every check so far, and a fine-tune on so few would mostly copy them. Training also needs PyTorch and a training library, which are not installed, and about 10 GB of disk for them and the base model. Once there is enough data, the plan is to train a LoRA adapter outside the lab, run the hidden-answer benchmark on the fine-tuned model, and keep it only if it scores better than the current one.
 
 ## Evidence required to close the research
 

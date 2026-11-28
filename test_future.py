@@ -53,7 +53,7 @@ class TrackTests(unittest.TestCase):
     def test_scout_alternates_tracks(self):
         self.assertIn("proven", scout.idea_prompt({}, "future"))
         self.assertIn("relativistic_rocket", scout.idea_prompt({}, "future"))
-        self.assertIn("reach its own past", scout.idea_prompt({}, "past"))
+        self.assertIn("single bit can be received before it was sent", scout.idea_prompt({}, "past"))
         self.assertIn("relativistic_rocket", research.IDEA_KNOBS)
         self.assertEqual(research.clean_query("antimatter rocket design"), "antimatter rocket design")
 

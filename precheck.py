@@ -12,13 +12,77 @@ import experiments
 import research
 
 
-def problems(entry, context=None):
-    """Mechanical mistakes in a draft entry's idea, as short sentences. Empty when there are none.
+# An idea whose calculation failed on physics grounds is a dead end. A new idea that reruns the same calculation
+# with about the same input, or says the same thing in other words, will die the same way.
+DEAD_VERDICTS = ("ruled out", "outside known physics", "beyond today")
+SAME_INPUT_FACTOR = 1.1        # Inputs within 10% count as the same calculation ...
+WIDE_INPUT_FACTOR = 3          # ... or within a factor of 3 for inputs that span many orders of magnitude.
+WIDE_INPUTS = frozenset({"throat_radius_m", "string_tension"})
+SAME_WORDS = 0.6               # Share of content words two ideas must have in common to count as the same idea.
+_STOPWORDS = frozenset("""about above after again against also because before being below between could does
+from have into more most other over same such than that their them then there these they this those through under
+until very what when where which while with would your using make makes made each only just""".split())
 
-    context: the journal context, for this hour's track and new-physics check."""
+
+def failed_ideas(items):
+    """Ideas whose lab calculation failed on physics grounds, from journal or scout entries (newest first)."""
+    failed = []
+    for item in items:
+        result, entry = item.get("idea_result") or {}, item.get("entry") or {}
+        if result.get("tool") and result.get("verdict") in DEAD_VERDICTS and not research.isnone(entry.get("idea", "")):
+            label = f"{'scout idea' if item.get('source') == 'scout' else 'journal entry'} #{item.get('id')}"
+            failed.append({"label": label, "idea": entry.get("idea", ""), "tool": result["tool"],
+                           "value": entry.get("idea_value"), "formula": entry.get("idea_formula", ""),
+                           "verdict": result["verdict"], "reason": str(result.get("summary", ""))[:220]})
+    return failed
+
+
+def _words(text):
+    return {word for word in re.findall(r"[a-z]{4,}", str(text).casefold()) if word not in _STOPWORDS}
+
+
+def _same_input(a, b, factor=SAME_INPUT_FACTOR):
+    if type(a) not in (int, float) or type(b) not in (int, float):
+        return False
+    if a == 0 or b == 0:
+        return a == b
+    return (a > 0) == (b > 0) and max(abs(a), abs(b)) / min(abs(a), abs(b)) <= factor
+
+
+def repeats(entry, failed):
+    """A short note when the draft repeats a dead end, else an empty list."""
     if research.isnone(entry.get("idea", "")):
         return []
-    found = []
+    tool, words = entry.get("idea_check"), _words(entry.get("idea", ""))
+    formula = re.sub(r"\s+", "", str(entry.get("idea_formula", "")))
+    for dead in failed:
+        if tool == dead["tool"] and tool in research.NEW_PHYSICS_TOOLS:
+            same = formula and formula == re.sub(r"\s+", "", str(dead["formula"]))
+            why = "the same new-physics formula"
+        elif tool == dead["tool"] and tool in research.IDEA_KNOBS:
+            same = _same_input(entry.get("idea_value"), dead["value"],
+                               WIDE_INPUT_FACTOR if research.IDEA_KNOBS[tool] in WIDE_INPUTS else SAME_INPUT_FACTOR)
+            why = f"the same calculation ({tool}) with about the same input"
+        else:
+            same = False
+        if not same:
+            other = _words(dead["idea"])
+            same = bool(words and other) and len(words & other) / len(words | other) >= SAME_WORDS
+            why = "nearly the same idea in other words"
+        if same:
+            return [f"This repeats {dead['label']} ({why}), which the lab found {dead['verdict']}: {dead['reason']} "
+                    "Running it again gives the same result. Propose a different mechanism, not new wording or a "
+                    "slightly different input, or write none."]
+    return []
+
+
+def problems(entry, context=None, failed=()):
+    """Mechanical mistakes in a draft entry's idea, as short sentences. Empty when there are none.
+
+    context: the journal context, for this hour's track and new-physics check. failed: failed_ideas(...)."""
+    if research.isnone(entry.get("idea", "")):
+        return []
+    found = repeats(entry, failed)
     tool, value = entry.get("idea_check"), entry.get("idea_value")
     formula = entry.get("idea_formula", "")
     context = context or {}
@@ -39,10 +103,21 @@ def problems(entry, context=None):
             hint = " (3 or more for a stable orbit)" if tool == "black_hole_time" else ""
             found.append(f"idea_value {value} is outside what {tool} accepts. Change idea_value to a number from "
                          f"{field['min']:g} to {field['max']:g}{hint}: the {field['label'].lower()} in {field['unit']}.")
+    if tool in ("wormhole_qei", "wormhole_bit") and type(value) in (int, float)             and 0 < value < experiments._PLANCK_LENGTH:
+        found.append(f"idea_value {value} m is smaller than the Planck length ({experiments._PLANCK_LENGTH:.3g} m), "
+                     "where no tested physics applies, so the check cannot say anything about it. Use a throat of "
+                     "at least the Planck length, or accept that the idea stays at step 2.")
+    if tool == "pctc_bit":
+        found.append("pctc_bit only simulates Lloyd's postselected time loop and cannot show a bit received before it "
+                     "was sent. Choose a check of a physical channel (wormhole_bit, no_signal_qubit or "
+                     "new_physics_past), or keep pctc_bit and accept that the idea stays at step 2.")
     if tool == "ctc_qubit":
         found.append("ctc_qubit assumes the time loop already exists and cannot rule an idea out. Choose a check "
-                     "of how the loop is made (wormhole_qei, casimir_throat, warp_wall_qei or new_physics_past), "
+                     "of how the loop is made (casimir_throat, warp_wall_qei, gott_strings, kerr_ctc, time_machine_horizon or "
+                     "new_physics_past), "
                      "or keep ctc_qubit and accept that the idea stays at step 2.")
+    if found and found[0].startswith("This repeats"):
+        return found                       # Nothing else matters until the idea itself changes.
     if tool in research.NEW_PHYSICS_TOOLS:
         run = (experiments.run_negative_energy_check if tool == research.NEW_PHYSICS_PAST
                else experiments.run_new_physics_check)
@@ -59,6 +134,12 @@ def problems(entry, context=None):
         if data.get("verdict") != "units ok":
             why = str(data.get("summary") or result.get("detail") or "it could not be read")[:400]
             found.append("The formula failed the units check: " + why + " " + SYMBOLS_TEXT + " " + WRITING_TEXT)
+        else:
+            steps = experiments.run_derivation_steps(data.get("formula", formula), entry.get("idea_derivation"),
+                                                     entry.get("idea_limit")).get("data", {})
+            if steps.get("verdict") != "follows":
+                found.append(str(steps.get("summary", "The derivation could not be checked."))[:400] + " "
+                             + research.DERIVATION_TEXT)
     return found
 
 
@@ -71,7 +152,7 @@ WRITING_TEXT = ("Write every multiplication with * (G*a, not G a) and powers wit
 FIX_ROUNDS = 2
 
 
-FIX_PROMPT_BYTES = 7_000      # Room for the draft and the mistakes; rules are kept before other background.
+FIX_PROMPT_BYTES = 8_500      # Instructions are about 6.4 KB; the rest holds rules and memory. The draft and mistakes come on top.
 
 
 def fix_prompt(context, draft, found):
@@ -96,7 +177,7 @@ def assign_check(entry, context):
     return entry
 
 
-def check_and_fix(draft, rewrite, rounds=FIX_ROUNDS, context=None):
+def check_and_fix(draft, rewrite, rounds=FIX_ROUNDS, context=None, failed=()):
     """Return (entry to save, note or None). rewrite(current, found) returns a corrected entry or raises.
 
     Up to `rounds` fixes; each round sees the newest version and its remaining mistakes. The version with the
@@ -106,14 +187,14 @@ def check_and_fix(draft, rewrite, rounds=FIX_ROUNDS, context=None):
         draft, set_by_lab = assigned, True
     else:
         set_by_lab = False
-    found = problems(draft, context)
+    found = problems(draft, context, failed)
     if not found:
         return draft, ({"problems": [], "fixed": True, "remaining": [], "rounds": 0, "check_set_by_lab": True}
                        if set_by_lab else None)
     if not found:
         return draft, None
     note = {"problems": found, "fixed": False, "remaining": found, "rounds": 0,
-            "draft": {key: draft.get(key) for key in ("idea", "idea_check", "idea_value", "idea_formula")}}
+            "draft": dict(draft)}
     best, best_left, current, left = draft, found, draft, found
     for _ in range(rounds):
         try:
@@ -124,7 +205,7 @@ def check_and_fix(draft, rewrite, rounds=FIX_ROUNDS, context=None):
         note["rounds"] += 1
         if (assigned := assign_check(current, context)) is not current:
             current, set_by_lab = assigned, True
-        left = problems(current, context)
+        left = problems(current, context, failed)
         if len(left) <= len(best_left):
             best, best_left = current, left
         if not left:

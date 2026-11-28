@@ -25,6 +25,8 @@ JOURNAL = json.dumps({
     "idea_test": "Compute the averaged null energy along the throat.", "previous_idea_verdict": "no previous idea",
     "idea_check": "wormhole_qei", "idea_value": 1,
     "idea_formula": "tau = (3*hbar*G*b**2/(4*pi*c**7))**(1/4)",
+    "idea_derivation": "rho = c**4/(8*pi*G*b**2); tau = (3*hbar*G*b**2/(4*pi*c**7))**(1/4)",
+    "idea_limit": "b -> 0: tau = 0",
 })
 
 
@@ -116,7 +118,7 @@ class LedgerAndJournalTests(unittest.TestCase):
                     patch("research.run_model", return_value=JOURNAL) as run:
                 self.assertTrue(lab._research_gpu_job())
                 self.assertIn("causality_check pass", run.call_args.args[0])
-                self.assertEqual(run.call_args.args[3], 480)
+                self.assertEqual(run.call_args.args[3], 640)
             text = lab.journal_path.read_text(encoding="utf-8")
             self.assertIn("**Unverified idea.** A slowly rotating throat", text)
             # The lab ran the calculation Qwen picked and attached its result to the entry.
