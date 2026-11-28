@@ -538,6 +538,28 @@ def _planck_note(throat_radius_m):
             "where no tested physics applies, so this result is outside known physics rather than a verdict. ")
 
 
+# The flat-space quantum inequality only applies when the observer samples for a time short compared with the
+# throat's curvature time b/c: tau = x*b/c with x much less than 1. The throat passes when x <= ratio, where ratio is
+# the time the negative energy may last divided by b/c, so the radius limit is R1/x**2 with R1 at x = 1. The lab
+# used to take x = 1, the strictest reading. Below x = 0.01 the flat-space bound says too little to count, so a
+# throat passes only if it is allowed at a sampling fraction of 0.01 or more. That floor is an estimate, not a
+# theorem (Ford and Roman 1996; a lesson checked in this lab, taught via ChatGPT).
+SHORT_SAMPLING = 0.01
+
+
+def _qei_sampling_text(ratio_value, boundary_m):
+    short_m = boundary_m / SHORT_SAMPLING**2
+    if ratio_value >= 1:
+        return "The bound is satisfied even when sampling for the whole light-crossing time."
+    if ratio_value >= SHORT_SAMPLING:
+        return (f"The bound is satisfied only if the observer samples for at most {_sci(ratio_value)} of the "
+                "light-crossing time, which the argument allows (it needs a fraction well below 1); an "
+                "order-of-magnitude estimate, not a proof that the throat can stay open.")
+    return (f"The bound is violated unless the sampling time is below {_sci(ratio_value)} of the light-crossing "
+            f"time, too short for the argument to say anything: the throat cannot stay open. Throats pass only below "
+            f"about {_sci(short_m)} m (sampling fraction 0.01) to {_sci(boundary_m)} m (fraction 1).")
+
+
 def _wormhole_qei(sympy, throat_radius_m):
     """Ford–Roman argument: how long the throat's negative energy may last versus the light-crossing time."""
     b, hbar, grav, c = sympy.symbols("b hbar G c", positive=True)
@@ -548,25 +570,28 @@ def _wormhole_qei(sympy, throat_radius_m):
     values = {hbar: _HBAR, grav: _G, c: _C, b: throat_radius_m}
     rho_value, tau_value, ratio_value = (float(expr.subs(values)) for expr in (rho, tau, ratio))
     boundary_m = float(boundary.subs(values))
-    allowed = ratio_value >= 1
+    short_m = boundary_m / SHORT_SAMPLING**2
+    allowed = ratio_value >= SHORT_SAMPLING
     note = _planck_note(throat_radius_m)
     summary = note + (f"A {_sci(throat_radius_m)} m throat needs negative energy density {_sci(rho_value)} J/m³. "
                f"Quantum energy inequalities let that last about {_sci(tau_value)} s, "
-               f"{_sci(ratio_value)} times the light-crossing time. "
-               + ("The bound is satisfied." if allowed else "The bound is violated: the throat cannot stay open.")
-               + f" Only throats below {_sci(boundary_m)} m ({_sci(boundary_m / _PLANCK_LENGTH)} Planck lengths) pass.")
+               f"{_sci(ratio_value)} times the light-crossing time. " + _qei_sampling_text(ratio_value, boundary_m)
+               + f" The radius limit is {_sci(boundary_m)} m divided by the square of the sampling fraction: "
+               f"{_sci(short_m)} m ({_sci(short_m / _PLANCK_LENGTH)} Planck lengths) at a fraction of 0.01.")
     return _benchmark(
         "wormhole_qei",
         "Order-of-magnitude feasibility check (Ford and Roman 1996) for a zero-tidal-force Morris–Thorne throat, "
-        "using the flat-spacetime quantum energy inequality for a massless scalar field. " + summary,
+        "using the flat-spacetime quantum energy inequality for a massless scalar field, sampled over a fraction "
+        "of the light-crossing time. " + summary,
         {"throat_radius_m": throat_radius_m, "energy_density_j_m3": rho_value, "max_duration_s": tau_value,
          "crossing_time_s": throat_radius_m / _C, "ratio": ratio_value, "allowed": allowed,
-         "below_planck_length": bool(note),
-         "boundary_radius_m": boundary_m, "summary": summary,
-         "reference": "https://doi.org/10.1103/PhysRevD.53.5496"},
+         "allowed_at_light_crossing": ratio_value >= 1, "max_sampling_fraction": ratio_value,
+         "below_planck_length": bool(note), "boundary_radius_m": boundary_m, "boundary_short_sampling_m": short_m,
+         "summary": summary, "reference": "https://doi.org/10.1103/PhysRevD.53.5496"},
         {"ratio_scales_as_inverse_root_b": sympy.simplify(sympy.diff(sympy.log(ratio), b) * b + sympy.Rational(1, 2)) == 0,
-         "boundary_is_planck_scale": sympy.simplify(boundary - sympy.sqrt(3 * hbar * grav / (4 * sympy.pi * c**3))) == 0},
-        sympy, f"tau/(b/c) = {ratio}",
+         "boundary_is_planck_scale": sympy.simplify(boundary - sympy.sqrt(3 * hbar * grav / (4 * sympy.pi * c**3))) == 0,
+         "limit_scales_as_inverse_square_fraction": abs(short_m * SHORT_SAMPLING**2 / boundary_m - 1) < 1e-12},
+        sympy, f"tau/(b/c) = {ratio}; pass if x <= tau/(b/c) with x >= {SHORT_SAMPLING}",
     )
 
 
@@ -582,19 +607,20 @@ def _casimir_throat(sympy, throat_radius_m):
     mass_scale_kg = throat_radius_m * _C**2 / (2 * _G)
     gap_ok = gap_m >= _ATOMIC_SPACING_M
     # Matching the energy density is not enough: quantum energy inequalities (Ford and Roman 1996) must also let
-    # that negative energy last as long as light takes to cross the throat. Only sub-Planck throats manage that.
+    # that negative energy last for a sampling time of at least SHORT_SAMPLING of the light-crossing time.
     duration = (3 * hbar / (32 * sympy.pi**2 * c**3 * needed)) ** sympy.Rational(1, 4)
     qei_ratio = float(sympy.simplify(duration / (b / c)).subs(values))
-    qei_ok = qei_ratio >= 1
+    qei_ok = qei_ratio >= SHORT_SAMPLING
     feasible = gap_ok and qei_ok
+    qei_limit_m = math.sqrt(3 * _HBAR * _G / (4 * math.pi * _C**3)) / SHORT_SAMPLING**2
     summary = (f"Casimir plates would need a gap of {_sci(gap_m)} m to match the negative energy density of a "
                f"{_sci(throat_radius_m)} m throat, {_sci(gap_m / _ATOMIC_SPACING_M)} times an atomic spacing. "
                + ("That gap is physically possible." if gap_ok else "That is closer than atoms allow.")
                + f" Quantum energy inequalities let that negative energy last {_sci(qei_ratio)} times the "
-               "light-crossing time, " + ("enough." if qei_ok else "so the throat cannot stay open.")
+               "light-crossing time, " + ("enough for a short sampling time." if qei_ok else "so the throat cannot stay open.")
                + f" Plates an atom apart need a throat above {_sci(smallest_throat)} m, but the quantum limit allows "
-               "only throats below about half a Planck length, so no throat satisfies both. The exotic mass scale "
-               f"b·c²/2G is {_sci(mass_scale_kg)} kg here.")
+               f"only throats below about {_sci(qei_limit_m)} m even with short sampling, so no throat satisfies both. "
+               f"The exotic mass scale b·c²/2G is {_sci(mass_scale_kg)} kg here.")
     return _benchmark(
         "casimir_throat",
         "Order-of-magnitude comparison of ideal parallel-plate Casimir energy density with the negative energy "
@@ -798,18 +824,24 @@ def _wormhole_bit(sympy, throat_radius_m):
     fit_edge = sympy.sqrt(2 * sympy.pi * hbar * grav / c**3)
     values = {hbar: _HBAR, grav: _G, c: _C, b: throat_radius_m}
     ratio_value, energy_j, horizon_m = (float(expr.subs(values)) for expr in (ratio, energy, horizon))
-    qei_ok, fits = ratio_value >= 1, horizon_m < throat_radius_m
+    qei_ok, fits = ratio_value >= SHORT_SAMPLING, horizon_m < throat_radius_m
     feasible = qei_ok and fits
-    qei_m, fit_m = float(qei_edge.subs(values)), float(fit_edge.subs(values))
+    strict_m, fit_m = float(qei_edge.subs(values)), float(fit_edge.subs(values))
+    qei_m = strict_m / SHORT_SAMPLING**2
     note = _planck_note(throat_radius_m)
     below_planck = bool(note)
+    window = (f"With a short sampling time (at least 0.01 of the light-crossing time) the throat can stay open below "
+              f"{_sci(qei_m)} m, and the photon fits above {_sci(fit_m)} m, so throats between the two pass this "
+              "order-of-magnitude argument. Sampling for the whole light-crossing time would close that window "
+              f"(open only below {_sci(strict_m)} m). ")
     summary = note + (f"To send one bit through a {_sci(throat_radius_m)} m throat, a photon must fit through it, which takes "
                f"at least {_sci(energy_j)} J. That energy has a Schwarzschild radius of {_sci(horizon_m)} m, "
                + ("smaller than the throat. " if fits else "larger than the throat, so the bit would collapse into a black hole. ")
-               + ("Quantum energy inequalities let the throat stay open. " if qei_ok else
+               + (f"Quantum energy inequalities let the throat stay open if sampled for at most {_sci(ratio_value)} "
+                  "of the light-crossing time. " if qei_ok else
                   "Quantum energy inequalities do not let the throat stay open long enough. ")
-               + f"The throat must be below {_sci(qei_m)} m to stay open and above {_sci(fit_m)} m for the photon, so "
-               "no size satisfies both in this order-of-magnitude argument.")
+               + window + "Even then, the throat still needs a source of negative energy, and it sends the bit to "
+               "the past only if its mouths have a time offset.")
     feasible = feasible and not below_planck
     return _benchmark(
         "wormhole_bit",
@@ -818,11 +850,12 @@ def _wormhole_bit(sympy, throat_radius_m):
         "(Morris, Thorne and Yurtsever 1988). " + summary,
         {"throat_radius_m": throat_radius_m, "qei_ratio": ratio_value, "carrier_energy_j": energy_j,
          "carrier_horizon_m": horizon_m, "throat_open": qei_ok, "bit_fits": fits, "feasible": feasible,
-         "below_planck_length": below_planck, "planck_length_m": _PLANCK_LENGTH, "open_below_m": qei_m, "fits_above_m": fit_m, "summary": summary,
-         "reference": "https://doi.org/10.1103/PhysRevLett.61.1446"},
-        {"no_overlap": sympy.simplify(fit_edge**2 / qei_edge**2 - sympy.Rational(8, 3) * sympy.pi**2) == 0,
+         "below_planck_length": below_planck, "planck_length_m": _PLANCK_LENGTH, "open_below_m": qei_m,
+         "open_below_at_light_crossing_m": strict_m, "fits_above_m": fit_m, "max_sampling_fraction": ratio_value,
+         "summary": summary, "reference": "https://doi.org/10.1103/PhysRevLett.61.1446"},
+        {"edge_ratio_exact": sympy.simplify(fit_edge**2 / qei_edge**2 - sympy.Rational(8, 3) * sympy.pi**2) == 0,
          "horizon_scales_as_inverse_b": sympy.simplify(sympy.diff(sympy.log(horizon), b) * b + 1) == 0},
-        sympy, "open: b < sqrt(3 hbar G/(4 pi c^3)); fits: b > sqrt(2 pi hbar G/c^3)",
+        sympy, "open: b < sqrt(3 hbar G/(4 pi c^3))/x^2, x >= 0.01; fits: b > sqrt(2 pi hbar G/c^3)",
     )
 
 

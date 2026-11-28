@@ -61,7 +61,8 @@ TOPICS = (
           {"perigee_km": 400, "apogee_km": 12_000}, {"perigee_km": 20_200, "apogee_km": 20_200}),
     Topic("traversable wormhole quantum energy inequality throat size Ford Roman",
           "wormhole quantum inequality", "wormhole_qei",
-          "A metre-wide throat violates the quantum energy bound; only a throat below about half a Planck length passes.",
+          "A metre-wide throat violates the quantum energy bound; only a throat below about 1e-31 m can pass, and only "
+          "for a short sampling time.",
           {"throat_radius_m": 1}, {"throat_radius_m": 1e-36}),
     Topic("Casimir effect negative energy traversable wormhole exotic matter",
           "Casimir wormhole", "casimir_throat",

@@ -1828,7 +1828,8 @@ class Lab:
                                                                     else "will retry in an hour: ") + str(error)[:200])
             return True
         finished = done.startswith("the documents")
-        self.dossier_after = time.time() + (0 if finished else dossier.CHAPTER_GAP)
+        gap = dossier.REVIEW_GAP if done.startswith(("review part", "the independent review")) else dossier.CHAPTER_GAP
+        self.dossier_after = time.time() + (0 if finished else gap)
         self.dossiers.status = f"Last dossier step at {timestamp()[11:16]} UTC: {done}."
         self.event("review", f"Evidence dossier for {label}: wrote {done}.")
         return True

@@ -25,14 +25,25 @@ class OneBitCheckTests(unittest.TestCase):
                 self.assertEqual(data["signal"], 0)
                 self.assertEqual(idea_verdict("no_signal_qubit", data), "ruled out")
 
-    def test_no_throat_both_stays_open_and_fits_a_bit(self):
-        for radius in (2e-35, 1e-30, 1.0):
+    def test_a_bit_passes_only_in_the_short_sampling_window(self):
+        for radius in (2e-35, 1e-30, 1.0):        # Photon does not fit; or the throat cannot stay open.
             with self.subTest(radius=radius):
                 data = run("wormhole_bit", throat_radius_m=radius)
                 self.assertFalse(data["feasible"])
                 self.assertEqual(idea_verdict("wormhole_bit", data), "ruled out")
-        data = run("wormhole_bit", throat_radius_m=2e-35)
-        self.assertLess(data["open_below_m"], data["fits_above_m"])     # No size satisfies both.
+        data = run("wormhole_bit", throat_radius_m=1e-33)
+        self.assertTrue(data["feasible"])                                 # Open for short sampling, photon fits.
+        self.assertLess(data["max_sampling_fraction"], 1)
+        self.assertLess(data["open_below_at_light_crossing_m"], data["fits_above_m"])   # Sampling over b/c: no window.
+        self.assertGreater(data["open_below_m"], data["fits_above_m"])                  # Sampling at 0.01: a window.
+        self.assertIn("negative energy", data["summary"])
+
+    def test_the_throat_limit_follows_the_sampling_fraction(self):
+        strict = run("wormhole_qei", throat_radius_m=1e-34)
+        self.assertEqual(idea_verdict("wormhole_qei", strict), "passes")
+        self.assertFalse(strict["allowed_at_light_crossing"])
+        self.assertAlmostEqual(strict["boundary_short_sampling_m"] / strict["boundary_radius_m"], 1e4, places=6)
+        self.assertEqual(idea_verdict("wormhole_qei", run("wormhole_qei", throat_radius_m=1e-31)), "ruled out")
 
     def test_a_throat_below_the_planck_length_is_outside_known_physics(self):
         for radius in (1e-36, 6e-36, 1e-35):

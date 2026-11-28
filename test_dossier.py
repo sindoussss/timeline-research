@@ -67,14 +67,17 @@ class DossierFlowTests(unittest.TestCase):
         self.store.request("journal", 34, "2026-11-28T00:00:00+00:00")
         self.store.start("journal", 34, 5, "future", EVIDENCE, "2026-11-28T00:00:00+00:00")
         self.assertEqual(self.store.pending(), [])               # Starting a dossier clears its request.
-        prompts, steps = [], []
+        prompts, steps, reviewed = [], [], []
         review = json.dumps({"verdict": "minor problems", "unsupported_claims": ["The orbit is easy to reach."],
                              "physics_errors": [], "overclaiming": [], "summary": "Mostly supported."})
         while (row := self.store.unfinished()):
-            steps.append(self.store.advance(row, lambda p: prompts.append(p) or chapter(), lambda p: review,
-                                            "writer (Groq)", "checker (Groq)"))
+            steps.append(self.store.advance(row, lambda p: prompts.append(p) or chapter(800),
+                                            lambda p: reviewed.append(p) or review, "writer (Groq)", "checker (Groq)"))
         self.assertEqual(len(prompts), len(dossier.CHAPTERS))   # One call per chapter, then the review.
+        self.assertGreater(len(reviewed), 1)                     # A long draft is reviewed in parts ...
+        self.assertTrue(all(len(p) < 18_000 for p in reviewed))  # ... each small enough for the free tier.
         self.assertIn("independent review", steps[-2])
+        self.assertIn(f"read in {len(reviewed)} parts", steps[-2])
         self.assertTrue(steps[-1].startswith("the documents"))
         self.assertIn("Do not repeat what earlier chapters said", prompts[1])
         self.assertIn('"status": "written"', prompts[1])         # Later chapters see the outline of earlier ones.

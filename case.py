@@ -27,7 +27,7 @@ AGAINST = (
      "sources": ["Ghirardi, Rimini and Weber (1980), doi 10.1007/BF02817189"]},
     {"id": "quantum-inequalities", "name": "Quantum energy inequalities",
      "claim": "Negative energy is limited in size and duration, so a wormhole throat can only stay open if it is "
-              "far smaller than a proton (about a Planck length).",
+              "far smaller than a proton: below about 1e-31 m, a few thousand Planck lengths, for short sampling.",
      "standing": "theorem for free quantum fields; applied to wormholes as an order-of-magnitude bound",
      "assumptions": "Free (non-interacting) fields; sampling times short compared with the curvature scale; "
                     "minimal coupling. Known counterexamples involve non-minimal coupling.",

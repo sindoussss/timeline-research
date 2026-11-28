@@ -28,7 +28,8 @@ import report
 
 DOSSIER_LEVEL = 5            # Ideas at step 5 get a dossier automatically; any idea on the ladder can be requested.
 CHAPTER_GAP = 20 * 60        # Seconds between chapter calls, so the journal keeps its share of the free allowance.
-RETRY_GAP = 60 * 60          # After a failed call (usually a rate limit), wait this long.
+REVIEW_GAP = 5 * 60          # Review parts are small, so they can come closer together.
+RETRY_GAP = 60 * 60         # After a failed call (usually a rate limit), wait this long.
 MAX_FAILURES = 6             # A dossier that fails this many times in a row is marked failed.
 MAX_SOURCES = 25
 SWEEP_POINTS = 13
@@ -260,19 +261,58 @@ def parse_chapter(raw):
     return {"text": text.strip(), "gaps": str(data.get("gaps", "")).strip()[:400]}
 
 
-def review_prompt(evidence, chapters):
-    body = "\n\n".join(f"## {title}\n{chapters[key]['text']}" for key, title, _, _ in CHAPTERS if key in chapters)
+REVIEW_CHARS = 9_000        # Chapter text per review call: the free tier refuses one request for the whole draft.
+REVIEW_EVIDENCE_CHARS = 5_000
+VERDICT_ORDER = ("sound", "minor problems", "serious problems")
+
+
+def review_parts(chapters):
+    """Chapters grouped so each review call stays under REVIEW_CHARS of text."""
+    parts, current, size = [], [], 0
+    for key, _, _, _ in CHAPTERS:
+        if key not in chapters:
+            continue
+        length = len(chapters[key]["text"])
+        if current and size + length > REVIEW_CHARS:
+            parts.append(current)
+            current, size = [], 0
+        current.append(key)
+        size += length
+    return parts + ([current] if current else [])
+
+
+def review_evidence(evidence):
+    """The evidence a referee needs, without the long tables: they are printed by code, not claimed by the writer."""
+    sweep = evidence.get("sweep") or {}
+    short = {**{key: value for key, value in evidence.items() if key not in ("sweep", "related_papers", "case_against",
+                                                                               "case_for", "bounds")},
+             "sweep_verdicts": sorted({row.get("verdict") for row in sweep.get("rows", [])} - {None}),
+             "related_papers": [paper.get("title") for paper in evidence.get("related_papers", [])]}
+    return json.dumps(short, ensure_ascii=False, default=str)[:REVIEW_EVIDENCE_CHARS]
+
+
+def review_prompt(evidence, chapters, keys=None):
+    keys = keys or [key for key, _, _, _ in CHAPTERS if key in chapters]
+    body = "\n\n".join(f"## {title}\n{chapters[key]['text']}" for key, title, _, _ in CHAPTERS if key in keys)
     return (
-        "You are an independent referee. Below is the lab's evidence about one idea, then a dossier another model "
-        "wrote from it. Check the dossier against the evidence and against established physics. List every claim "
+        "You are an independent referee. Below is the lab's evidence about one idea, then part of a dossier another "
+        "model wrote from it. Check this part against the evidence and against established physics. List every claim "
         "that the evidence does not support, every physics error, and every place it claims more than the ladder "
         "step allows. Quote or closely paraphrase the sentence each time. Do not list style issues. If you find "
         "nothing in a category, return an empty list.\n"
         "Return JSON: verdict (sound | minor problems | serious problems), unsupported_claims, physics_errors, "
         "overclaiming (lists of strings), summary (two or three sentences).\n"
-        + json.dumps({"evidence": evidence}, ensure_ascii=False, default=str)[:24000]
-        + "\n\nDOSSIER:\n" + body[:40000]
+        + review_evidence(evidence) + "\n\nDOSSIER (part):\n" + body[:REVIEW_CHARS + 2000]
     )
+
+
+def merge_reviews(parts):
+    """One verdict from the parts: the worst verdict, every finding, and the part summaries."""
+    merged = {"verdict": max((part["verdict"] for part in parts), key=VERDICT_ORDER.index),
+              "summary": " ".join(part["summary"] for part in parts if part.get("summary"))[:2400]}
+    for key in ("unsupported_claims", "physics_errors", "overclaiming"):
+        merged[key] = [item for part in parts for item in part.get(key, [])][:40]
+    return merged
 
 
 def parse_review(raw):
@@ -626,10 +666,18 @@ class Dossiers:
                        words=sum(len(c["text"].split()) for c in chapters.values()))
             title = next(t for k, t, _, _ in CHAPTERS if k == key)
             return f"chapter {len(chapters)} of {len(CHAPTERS)} ({title}, {len(chapter['text'].split()):,} words)"
-        if not row.get("review"):
-            result = parse_review(review(review_prompt(evidence, chapters)))
-            self._save(row["id"], review=json.dumps({**result, "model": reviewer_name}), failures=0)
-            return f"the independent review ({result['verdict']})"
+        state = json.loads(row["review"]) if row.get("review") else {"parts": []}
+        if "verdict" not in state:
+            groups = review_parts(chapters)
+            done = state.get("parts", [])
+            result = parse_review(review(review_prompt(evidence, chapters, groups[len(done)])))
+            done = done + [result]
+            if len(done) < len(groups):
+                self._save(row["id"], review=json.dumps({"parts": done}), failures=0)
+                return f"review part {len(done)} of {len(groups)} ({result['verdict']})"
+            merged = merge_reviews(done)
+            self._save(row["id"], review=json.dumps({**merged, "model": reviewer_name, "parts": len(done)}), failures=0)
+            return f"the independent review ({merged['verdict']}, read in {len(done)} parts)"
         return self._finish(row, evidence, chapters, sources)
 
     def _finish(self, row, evidence, chapters, sources):
