@@ -1239,6 +1239,22 @@ function journalRow(item, compact = false) {
     if (verdict) box.firstChild.append(verdictBadge(verdict));
     row.append(box);
   }
+  // The paper passages the writer read, so each [P1] in the text can be traced to its source.
+  const passages = list(item.context?.evidence_passages);
+  if (!compact && passages.length) {
+    const sources = create("div", "learning-copy sources");
+    sources.append(create("strong", "", "Passages the writer read"));
+    const listed = create("ol", "passage-list");
+    passages.forEach(passage => {
+      const row = create("li", "");
+      row.append(create("span", "passage-ref", `[${text(passage.ref)}] `),
+        create("span", "passage-source", `${text(passage.paper)} — ${text(passage.section)}`),
+        collapsible(text(passage.text), "passage-text"));
+      listed.append(row);
+    });
+    sources.append(listed);
+    row.append(sources);
+  }
   const feedback = item.context?.reviewer_feedback;
   if (!compact && feedback && text(feedback.advice)) {
     row.append(labelled(`Teacher's advice on the previous entry (${text(feedback.verdict)})`, feedback.advice, "advice"));
@@ -1375,6 +1391,13 @@ function renderJournal() {
     const heading = create("p", "learning-meta", `${check.kind === "ledger" ? "Map entry" : `Journal entry #${check.ref}`}`);
     heading.append(verdictBadge(`teacher ${text(check.verdict)}s`));
     heading.lastChild.dataset.tone = check.verdict === "agree" ? "good" : "bad";
+    // Whether the paper passages the entry cited really say what it claims.
+    const citations = text(result.citations);
+    if (citations && citations !== "none cited") {
+      const badge = create("span", "badge", `citations ${citations}`);
+      badge.dataset.tone = citations === "supported" ? "good" : citations === "partly supported" ? "warn" : "bad";
+      heading.append(badge);
+    }
     row.append(heading, collapsible(detail, "small"));
     return row;
   }));
@@ -1451,6 +1474,24 @@ function ladderView(position, compact = false) {
       }
     });
     box.append(button, note);
+    const written = list(snapshot?.dossiers?.items).some(item => item.source === position.source && item.ref === position.entry && item.state !== "failed");
+    const waiting = list(snapshot?.dossiers?.pending).some(([source, ref]) => source === position.source && ref === position.entry);
+    const long = create("button", "action", written ? "Dossier written or in progress" : waiting ? "Dossier queued…" : "Write a full evidence dossier");
+    long.type = "button";
+    long.disabled = written || waiting;
+    const longNote = create("p", "learning-meta");
+    longNote.setAttribute("role", "status");
+    long.addEventListener("click", async () => {
+      long.disabled = true;
+      setText(longNote, "Queuing the dossier…");
+      try {
+        const result = await postLearning("/api/reports", { kind: "dossier", source: position.source, id: position.entry }, 10_000);
+        setText(longNote, result.message || "The dossier could not be queued.");
+      } catch {
+        setText(longNote, "The worker did not confirm. Check Evidence dossiers on the Journal page.");
+      }
+    });
+    box.append(long, longNote);
   }
   const gemini = position.judge;
   if (gemini) {
@@ -1490,7 +1531,8 @@ function renderLadder() {
     const best = ideas.filter(idea => trackOf(idea) === track).reduce((top, idea) =>
       !top || idea.level > top.level || (idea.level === top.level && String(idea.at) > String(top.at)) ? idea : top, null);
     showEmpty(`best-${track}-empty`, !best, `No ${TRACK_NAMES[track].toLowerCase()} idea tested yet.`);
-    updateList(`best-${track}`, JSON.stringify([best, snapshot?.reports?.pending]), () => best ? [(() => {
+    updateList(`best-${track}`, JSON.stringify([best, snapshot?.reports?.pending, snapshot?.dossiers?.pending,
+      list(snapshot?.dossiers?.items).map(item => [item.source, item.ref, item.state])]), () => best ? [(() => {
       const view = ladderView(best);
       view.prepend(create("p", "learning-meta", `From ${text(best.label) || `journal entry #${best.entry}`}`));
       return view;
@@ -1523,8 +1565,36 @@ function renderReports() {
   }));
 }
 
+function renderDossiers() {
+  const data = snapshot?.dossiers;
+  const items = list(data?.items).filter(inTrack);
+  const pending = Array.isArray(data?.pending) ? data.pending.length : 0;
+  write("dossiers-status", `${pending ? `${pending} dossier${pending === 1 ? "" : "s"} queued. ` : ""}${text(data?.status)}`);
+  showEmpty("dossiers-empty", !items.length, "No dossiers yet.");
+  updateList("dossiers-list", JSON.stringify([items, trackFilter]), () => items.map(item => {
+    const row = create("li", "");
+    row.append(trackTag(trackOf(item)));
+    const label = `${item.source === "scout" ? "Scout idea" : "Journal entry"} #${item.ref} · step ${item.level} of 8`;
+    if (item.state === "done") {
+      const link = create("a", "", text(item.title));
+      link.href = `/dossiers/${encodeURIComponent(text(item.html))}`;
+      link.target = "_blank";
+      link.rel = "noopener";
+      const word = create("a", "", "Word document (.docx)");
+      word.href = `/dossiers/${encodeURIComponent(text(item.docx))}`;
+      row.append(link, create("p", "learning-meta", `${label} · ${Number(item.words || 0).toLocaleString()} words · written by ${text(item.writer)}`), word);
+    } else {
+      row.append(create("p", "", item.state === "failed" ? `Dossier stopped after repeated failures (${label})`
+        : `Dossier being written (${label})`),
+        create("p", "learning-meta", `${item.chapters_done} of ${item.chapters_total} chapters · ${Number(item.words || 0).toLocaleString()} words so far`));
+    }
+    return row;
+  }));
+}
+
 function renderScout() {
   renderReports();
+  renderDossiers();
   const data = snapshot?.scout;
   const next = readDate(data?.next_idea);
   write("scout-status", !data ? "Status unavailable." : !data.enabled ? "Off: the scout uses the same Groq keys as the teacher." :
@@ -1740,7 +1810,41 @@ function renderHealth() {
   write("keep-awake", awake === true ? "Kept awake while research runs" : awake === false ? "Normal sleep" : "Unknown");
 }
 
+// The case for and against travel to the past: each argument, how firm it is, and the journal's latest verdict.
+function renderCase() {
+  const data = snapshot?.case;
+  if (!data) return;
+  write("case-answer", text(data.answer));
+  write("case-progress", `${data.examined} of ${data.total} arguments examined so far`);
+  const rows = list(data.against);
+  updateList("case-against", JSON.stringify(rows), () => rows.map(row => {
+    const tr = create("tr", "");
+    const name = create("td", "");
+    name.append(create("strong", "", text(row.name)), create("p", "learning-meta", text(row.claim)));
+    const verdict = create("td", "");
+    if (row.verdict) {
+      const word = create("span", "badge", row.verdict);
+      word.dataset.tone = row.verdict === "has a loophole" ? "good" : row.verdict === "holds" ? "bad" : "warn";
+      verdict.append(word, create("p", "learning-meta",
+        `Journal entry #${row.entry}${row.checked ? " · checker agreed" : " · not yet confirmed by the checker"}`));
+    } else {
+      verdict.append(create("span", "muted small", "Not examined yet"));
+    }
+    tr.append(name, create("td", "small", text(row.standing)), create("td", "small", text(row.assumptions)), verdict);
+    return tr;
+  }));
+  const side = (id, items) => updateList(id, JSON.stringify(items), () => items.map(item => {
+    const li = create("li", "");
+    li.append(create("strong", "", text(item.name)), create("p", "small", text(item.claim)),
+      create("p", "learning-meta", `${text(item.standing)} · ${list(item.sources).join("; ")}`));
+    return li;
+  }));
+  side("case-for", list(data.for));
+  side("case-observations", list(data.observations));
+}
+
 function renderOverview(entries, ledger, teacher) {
+  renderCase();
   renderHealth();
   renderKnowledge();
   renderScout();

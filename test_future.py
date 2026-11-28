@@ -70,7 +70,8 @@ class TrackTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             (Path(directory) / "groq-key.txt").write_text("gsk_" + "a" * 40, encoding="utf-8")
             with closing(Lab(Path(directory))) as lab, patch("teacher.call_groq", side_effect=call), \
-                    patch("papers.search_arxiv", return_value=[]), patch("lab.read_health", return_value=QUIET), \
+                    patch("papers.search_arxiv", return_value=[]), patch("papers.search_openalex", return_value=[]), \
+                    patch("lab.read_health", return_value=QUIET), \
                     patch("lab.read_gpu_temperature", return_value=55):
                 lab._scout_step()
                 lab.scout.after = 0

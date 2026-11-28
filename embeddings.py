@@ -6,6 +6,9 @@ The model (nomic-embed-text v1.5, 146 MB) runs in llama.cpp's llama-server on th
 it. Vectors live in vectors.sqlite3 in the data folder, apart from the lab database. All 768 numbers are
 kept: on the retrieval test, cutting to 256 (which this model allows) lost a little ranking quality and saved
 under half a second per search. A search over 11,000 papers takes about 1.5 s.
+
+A reranker (bge-reranker-v2-m3, 636 MB) then reads the query with each of the best 50 candidates and scores how
+well each answers it; its order is blended with the fused order. That adds about 2.7 s per search.
 """
 import json
 import math
@@ -43,8 +46,11 @@ def _unit(vector):
     return array("f", (x / norm for x in vector))
 
 
-class Embedder:
-    """Talks to a local llama-server started with --embedding. Starts one if asked and none is running."""
+class LocalServer:
+    """A llama-server on this laptop for one model. Starts it if asked and none is running on the port."""
+
+    MODEL = MODEL
+    ARGUMENTS = ("--embedding", "--pooling", "mean", "-c", "8192", "-b", "2048", "-ub", "2048", "--parallel", "4")
 
     def __init__(self, port=PORT):
         self.url = f"http://127.0.0.1:{port}"
@@ -59,18 +65,17 @@ class Embedder:
             return False
 
     def start(self, wait=60):
-        """Start llama-server with the embedding model if it is installed and not already running."""
+        """Start llama-server with this model if it is installed and not already running."""
         if self.healthy():
             return True
-        if not (MODEL.is_file() and SERVER.is_file()):
+        if not (self.MODEL.is_file() and SERVER.is_file()):
             return False
         with self.lock:
             if self.process is None or self.process.poll() is not None:
                 flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
                 self.process = subprocess.Popen(
-                    [str(SERVER), "-m", str(MODEL), "--embedding", "--pooling", "mean", "-c", "8192", "-b", "2048",
-                     "-ub", "2048", "--host", "127.0.0.1", "--port", self.url.rsplit(":", 1)[1], "-ngl", "99",
-                     "--parallel", "4"],
+                    [str(SERVER), "-m", str(self.MODEL), *self.ARGUMENTS, "--host", "127.0.0.1",
+                     "--port", self.url.rsplit(":", 1)[1], "-ngl", "99"],
                     cwd=str(SERVER.parent), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
         deadline = time.time() + wait
         while time.time() < deadline:
@@ -85,13 +90,60 @@ class Embedder:
                 self.process.terminate()
             self.process = None
 
+    def _post(self, path, payload, timeout=120):
+        request = Request(self.url + path, data=json.dumps(payload).encode("utf-8"),
+                          headers={"Content-Type": "application/json"})
+        with urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read())
+
+
+class Embedder(LocalServer):
+    """nomic-embed-text v1.5: one vector per text."""
+
     def embed(self, texts):
         """Unit vectors (first DIMENSIONS numbers) for each text, in order."""
-        body = json.dumps({"input": list(texts)}).encode("utf-8")
-        request = Request(self.url + "/v1/embeddings", data=body, headers={"Content-Type": "application/json"})
-        with urlopen(request, timeout=120) as response:
-            data = json.loads(response.read())["data"]
+        data = self._post("/v1/embeddings", {"input": list(texts)})["data"]
         return [_unit(item["embedding"]) for item in sorted(data, key=lambda item: item["index"])]
+
+
+RERANK_MODEL = INFERENCE / "reranker-model" / "bge-reranker-v2-m3-Q8_0.gguf"
+RERANK_PORT = 8768
+RERANK_DEPTH = 50     # The reranker reads this many of the best candidates.
+
+
+class Reranker(LocalServer):
+    """bge-reranker-v2-m3 (636 MB): reads the query and one paper together and scores how well the paper answers
+    it. Slower than comparing vectors, so it only reorders the best RERANK_DEPTH candidates."""
+
+    MODEL = RERANK_MODEL
+    ARGUMENTS = ("--reranking", "-c", "8192", "-b", "4096", "-ub", "4096", "--parallel", "8")
+
+    def __init__(self, port=RERANK_PORT):
+        super().__init__(port)
+
+    def scores(self, query, texts):
+        """A relevance score for each text, in order (higher is better)."""
+        results = self._post("/v1/rerank", {"query": query, "documents": list(texts)}, timeout=300)["results"]
+        by_index = {item["index"]: item["relevance_score"] for item in results}
+        return [by_index[index] for index in range(len(texts))]
+
+
+def rerank(query, candidates, reranker, limit):
+    """Blend the candidates' current order with the reranker's order by reciprocal rank. On the retrieval test
+    the blend beat both the reranker's order alone and the order without it, on both case sets."""
+    if not candidates or reranker is None:
+        return candidates[:limit]
+    texts = [(str(record.get("title") or "") + ". " + str(record.get("abstract") or ""))[:MAX_DOCUMENT_CHARS]
+             for record in candidates]
+    try:
+        scores = reranker.scores(query[:500], texts)
+    except (OSError, URLError, ValueError, KeyError):
+        return candidates[:limit]
+    by_score = sorted(range(len(candidates)), key=lambda index: -scores[index])
+    reranked = {index: position for position, index in enumerate(by_score, 1)}
+    blended = sorted(range(len(candidates)),
+                     key=lambda index: -(1 / (RRF_K + index + 1) + 1 / (RRF_K + reranked[index])))
+    return [{**candidates[index], "rerank_score": round(scores[index], 3)} for index in blended[:limit]]
 
 
 class VectorIndex:

@@ -130,12 +130,12 @@ def arxiv_record(arxiv_id):
             "title": title, "arxiv": arxiv_id, "doi": f"10.48550/arXiv.{arxiv_id}", "verified_by": "arXiv"}
 
 
-def verify(candidates, pause=3.0):
+def verify(candidates, pause=3.0, limit=MAX_SOURCES):
     """Confirm each (doi|arxiv, id) against its official record. Returns verified records and the rejected ids."""
     verified, rejected, seen = [], [], set()
     last_arxiv = 0.0
     for kind, value in candidates:
-        if (kind, value.lower()) in seen or len(verified) >= MAX_SOURCES:
+        if (kind, value.lower()) in seen or len(verified) >= limit:
             continue
         seen.add((kind, value.lower()))
         if kind == "arxiv":

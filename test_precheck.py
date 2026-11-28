@@ -13,7 +13,7 @@ from test_research import JOURNAL, QUIET
 BASE = json.loads(JOURNAL)
 BAD = {**BASE, "idea": "Orbit a black hole.", "idea_check": "black_hole_time", "idea_value": 1.5,
        "idea_formula": "a = 2*E/(c*m)"}
-GOOD = {**BAD, "idea_value": 3, "idea_formula": "none"}
+GOOD = {**BAD, "idea_value": 3, "idea_formula": "none", "nogo_verdict": "unclear"}   # The first entry is on the past track.
 
 
 class ProblemTests(unittest.TestCase):
@@ -112,12 +112,13 @@ class FlowTests(unittest.TestCase):
 
     def test_groq_writer_fixes_its_draft_before_saving(self):
         lab = self.lab
-        answers = iter([json.dumps(BAD), json.dumps(GOOD)])
+        answers = iter([json.dumps(BAD), json.dumps(GOOD), json.dumps(GOOD)])
         with patch.object(type(lab.teacher), "enabled", new=property(lambda self: True)), \
                 patch.object(lab.teacher, "_call", side_effect=lambda *a, **k: (next(answers), 0)) as call:
             self.assertTrue(lab._journal_step())
-        self.assertEqual(call.call_count, 2)
+        self.assertEqual(call.call_count, 3)
         self.assertEqual(call.call_args_list[1].args[2], "journal_fix")
+        self.assertEqual(call.call_args_list[2].args[2], "journal_self_check")   # Then it reads its own checks.
         saved = lab.research.last_entry()
         self.assertEqual(saved["entry"]["idea_value"], 3)
         self.assertTrue(saved["context"]["draft_check"]["fixed"])

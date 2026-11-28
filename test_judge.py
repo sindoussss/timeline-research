@@ -74,7 +74,8 @@ class JudgeFlowTests(unittest.TestCase):
         (Path(directory) / "groq-key.txt").write_text("gsk_" + "a" * 40, encoding="utf-8")
         (Path(directory) / "gemini-key.txt").write_text("# comment\nAIza" + "b" * 35 + "\n", encoding="utf-8")
         lab = Lab(Path(directory))
-        with patch("teacher.call_groq", side_effect=fake_groq(NEW)), patch("papers.search_arxiv", return_value=[]):
+        with patch("teacher.call_groq", side_effect=fake_groq(NEW)), patch("papers.search_arxiv", return_value=[]), \
+                patch("papers.search_openalex", return_value=[]):
             lab._scout_step()
             lab.teacher.after = 0
             lab.teacher.step("now")

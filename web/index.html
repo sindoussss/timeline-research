@@ -101,6 +101,32 @@
           <button class="tile" type="button" data-go="system"><span class="tile-num" id="stat-cycles">—</span><span class="tile-label">Cycles run</span></button>
         </section>
 
+        <section class="section" aria-labelledby="case-heading">
+          <div class="section-head">
+            <div>
+              <h2 id="case-heading">The case so far</h2>
+              <p class="case-answer" id="case-answer">Loading the case…</p>
+            </div>
+            <span class="muted small" id="case-progress"></span>
+          </div>
+          <div class="table-scroll">
+            <table class="table case-table">
+              <thead><tr><th scope="col">Argument that it is impossible</th><th scope="col">How firm</th><th scope="col">What an escape would have to break</th><th scope="col">The lab's verdict</th></tr></thead>
+              <tbody id="case-against"></tbody>
+            </table>
+          </div>
+          <div class="grid-2 case-sides">
+            <div>
+              <h3>Evidence that it might be possible</h3>
+              <ul class="rows" id="case-for"></ul>
+            </div>
+            <div>
+              <h3>Observations</h3>
+              <ul class="rows" id="case-observations"></ul>
+            </div>
+          </div>
+        </section>
+
         <section class="section" aria-labelledby="best-heading">
           <div class="section-head">
             <div>
@@ -204,6 +230,14 @@
           <p class="small" id="reports-status" role="status"></p>
           <ul class="rows" id="reports-list"></ul>
           <p class="empty" id="reports-empty">No reports yet.</p>
+        </section>
+
+        <section class="box" aria-labelledby="dossiers-heading">
+          <h2 id="dossiers-heading">Evidence dossiers</h2>
+          <p class="muted small">The long write-up for an idea a physicist should read: background, derivation, every check with a sweep of its input, the arguments against, objections, a proposed experiment, and an independent review of the draft. Written one chapter at a time over several hours, and only as long as the evidence supports. Ideas at step 5 get one automatically.</p>
+          <p class="small" id="dossiers-status" role="status"></p>
+          <ul class="rows" id="dossiers-list"></ul>
+          <p class="empty" id="dossiers-empty">No dossiers yet.</p>
         </section>
 
         <section class="box" aria-labelledby="scout-heading">

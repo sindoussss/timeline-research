@@ -85,5 +85,33 @@ class MeaningSearchTests(unittest.TestCase):
                 self.assertEqual(ids, ["10.1234/clock"])
 
 
+class FakeReranker:
+    def __init__(self, favourite):
+        self.favourite = favourite
+
+    def scores(self, query, texts):
+        return [5.0 if self.favourite in text else -5.0 for text in texts]
+
+
+class RerankTests(unittest.TestCase):
+    CANDIDATES = [{"id": f"10.1234/{i}", "title": f"Paper {i}", "abstract": ""} for i in range(10)]
+
+    def test_the_reranker_lifts_a_paper_it_rates_highly(self):
+        ranked = embeddings.rerank("q", self.CANDIDATES, FakeReranker("Paper 7"), 5)
+        positions = [record["id"] for record in ranked]
+        self.assertEqual(positions.index("10.1234/7"), 3)                # Up from 8th to 4th: a blend, not a takeover.
+        self.assertEqual(positions[0], "10.1234/0")                      # The blend keeps the original leader.
+        self.assertEqual(len(ranked), 5)
+        self.assertIn("rerank_score", ranked[0])
+
+    def test_without_a_reranker_or_when_it_fails_the_order_is_unchanged(self):
+        class Broken:
+            def scores(self, query, texts):
+                raise OSError("down")
+
+        for reranker in (None, Broken()):
+            self.assertEqual(embeddings.rerank("q", self.CANDIDATES, reranker, 3), self.CANDIDATES[:3])
+
+
 if __name__ == "__main__":
     unittest.main()

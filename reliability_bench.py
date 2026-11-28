@@ -282,12 +282,15 @@ class Bench:
         from datetime import datetime
         return (now or time.time()) - datetime.fromisoformat(last["at"]).timestamp() >= BENCH_INTERVAL
 
-    def start(self, ask, memory, on_done, at):
-        """Run in the background. ask(prompt) -> JSON text; memory() -> the lab memory list."""
-        self.thread = threading.Thread(target=self._run, args=(ask, memory, on_done, at), name="bench", daemon=True)
+    def start(self, ask, memory, on_done, at, passages=None):
+        """Run in the background. ask(prompt) -> JSON text; memory() -> the lab memory list.
+        passages(question) -> paper passages that pass the relevance gate, or []; questions that get any are
+        also asked with them, so the lab keeps measuring whether reading the literature helps or hurts."""
+        self.thread = threading.Thread(target=self._run, args=(ask, memory, on_done, at, passages), name="bench",
+                                       daemon=True)
         self.thread.start()
 
-    def _run(self, ask, memory, on_done, at):
+    def _run(self, ask, memory, on_done, at, passages=None):
         state = self.partial() or {"seed": int(time.time()) // 3600, "at": at, "done": [], "next_at": 0}
         cases, notes, details = make_cases(state["seed"]), memory(), state["done"]
         todo = cases[len(details):len(details) + CHUNK_SIZE]
@@ -296,8 +299,15 @@ class Bench:
         try:
             for case in todo:
                 row = {"id": case["id"], "kind": case["kind"]}
-                for arm, notes_for_arm in (("with", notes), ("without", None)):
-                    raw = ask(prompt(case, notes_for_arm))
+                arms = [("with", prompt(case, notes)), ("without", prompt(case, None))]
+                found = passages(case["question"]) if passages and case["kind"] != "compute" else []
+                if found:
+                    arms.append(("passages", "Excerpts from established physics papers follow, each with its journal "
+                                 "and citation count. A passage reports what its authors claim, not settled fact, and "
+                                 "one paper does not overturn established results. "
+                                 + json.dumps(found, ensure_ascii=False) + "\n" + prompt(case, None)))
+                for arm, text in arms:
+                    raw = ask(text)
                     try:
                         reply = json.loads(raw)
                     except (TypeError, ValueError):
@@ -324,6 +334,10 @@ class Bench:
                   "questions": len(details),
                   # Recall of textbook formulas vs. fresh numbers: a large gap suggests memorised answers.
                   "memorisation_gap": round(score("without", ("derive",)) - score("without", ("compute",)), 3)}
+        read = [r for r in details if "passages" in r]
+        if read:   # Same questions, with and without paper passages.
+            result["passages"] = {"questions": len(read), "with": sum(r["passages"] for r in read),
+                                  "without": sum(r["without"] for r in read)}
         previous = self.last()
         with self.lock, self.db:
             self.db.execute("INSERT INTO bench_runs(at,model,seed,score_with,score_without,details) VALUES (?,?,?,?,?,?)",
@@ -337,7 +351,8 @@ class Bench:
             rows = self.db.execute("SELECT at,score_with,score_without,details FROM bench_runs ORDER BY id DESC LIMIT ?",
                                    (limit,)).fetchall()
         runs = [{"at": r["at"], "with_memory": r["score_with"], "without_memory": r["score_without"],
-                 "memorisation_gap": json.loads(r["details"])["summary"]["memorisation_gap"]} for r in rows]
+                 "memorisation_gap": json.loads(r["details"])["summary"]["memorisation_gap"],
+                 "passages": json.loads(r["details"])["summary"].get("passages")} for r in rows]
         state = self.partial()
         progress = {"done": len(state["done"]), "total": len(make_cases(state["seed"]))} if state else None
         return {"status": self.status, "running": bool(self.thread and self.thread.is_alive()), "runs": runs,

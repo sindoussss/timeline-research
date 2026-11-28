@@ -121,6 +121,30 @@ class PartsTests(unittest.TestCase):
             self.assertIsNone(lab.bench.summary()["in_progress"])
 
 
+class PassagesArmTests(unittest.TestCase):
+    def test_questions_with_passages_are_also_asked_with_them(self):
+        with tempfile.TemporaryDirectory() as directory, closing(Lab(Path(directory))) as lab:
+            cases = {c["question"]: c for c in bench.make_cases(0)}
+            asked, done = [], []
+
+            def answer(text):
+                asked.append(text)
+                case = next(c for q, c in cases.items() if q in text)
+                return json.dumps(perfect(case) if "Excerpts" not in text else {"answer": "-", "verdict": "insufficient evidence"})
+
+            only_entanglement = lambda question: [{"ref": "P1", "text": "x"}] if "entangled" in question else []
+            with patch.object(bench, "make_cases", lambda seed: list(cases.values())), \
+                    patch.object(bench, "CALL_GAP_SECONDS", 0), patch.object(bench, "CHUNK_SIZE", 1000):
+                lab.bench.start(answer, lambda: [], lambda r, p: done.append(r), timestamp(), only_entanglement)
+                lab.bench.thread.join(timeout=300)
+            with_passages = [text for text in asked if "Excerpts" in text]
+            self.assertTrue(with_passages)
+            self.assertEqual(len(asked), 2 * len(cases) + len(with_passages))
+            self.assertEqual(done[0]["passages"]["questions"], len(with_passages))
+            self.assertLess(done[0]["passages"]["with"], done[0]["passages"]["without"])   # Passages hurt here.
+            self.assertEqual(done[0]["score_without"], 1.0)                                 # Other arms unaffected.
+
+
 class IndependentTeacherTests(unittest.TestCase):
     def test_checker_is_from_another_family_than_the_writer(self):
         with tempfile.TemporaryDirectory() as directory, closing(Lab(Path(directory))) as lab:

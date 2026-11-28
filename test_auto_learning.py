@@ -82,10 +82,10 @@ class LabMemoryTests(unittest.TestCase):
         rule = "rule: Use hbar, never h, in idea_formula."
         context = {"lab_memory": [rule] + [f"advice: note {i} " + "x" * 200 for i in range(20)],
                    "reviewer_feedback": "y" * 9000, "new_proposals": [{"title": "z" * 300}] * 5}
-        small, cloud = research.journal_prompt(context, 8000), research.cloud_journal_prompt(context)
+        small, cloud = research.journal_prompt(context, 9500), research.cloud_journal_prompt(context)
         self.assertIn(rule, small)
         self.assertNotIn("y" * 9000, small)       # Too big to fit with the rules, so the feedback goes first.
-        self.assertLessEqual(len(small.encode("utf-8")), 8000)
+        self.assertLessEqual(len(small.encode("utf-8")), 9500)
         self.assertIn(rule, cloud)
         self.assertIn("note 19", research.cloud_journal_prompt({**context, "reviewer_feedback": "short"}))
 

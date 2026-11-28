@@ -52,8 +52,9 @@ JOURNAL_SCHEMA = {
         "advice": {"type": "string"},
         "idea_holds": {"type": "string", "enum": ["yes", "no", "no idea"]},
         "idea_is_known": {"type": "string", "enum": ["well known", "probably known", "possibly new", "no idea"]},
+        "citations": {"type": "string", "enum": ["supported", "partly supported", "not supported", "none cited"]},
     },
-    "required": ["verdict", "physics_errors", "idea_assessment", "advice", "idea_holds", "idea_is_known"],
+    "required": ["verdict", "physics_errors", "idea_assessment", "advice", "idea_holds", "idea_is_known", "citations"],
     "additionalProperties": False,
 }
 SYSTEM = ("You are a careful theoretical physicist checking the work of a small local model in a research lab. "
@@ -97,7 +98,13 @@ def journal_request(item):
         "idea_holds: yes if the unverified idea is consistent with established physics and the lab checks, no if it "
         "is not, 'no idea' if the entry has no idea. idea_is_known: whether that idea is already well known, "
         "probably known, possibly new in the physics literature, or 'no idea'. Be strict: say possibly new only "
-        "if you cannot name prior work.\n"
+        "if you cannot name prior work. citations: the entry cites paper passages as [P1], [P2], given in "
+        "activity_data.evidence_passages. Read each cited passage: supported if every citation says what the entry "
+        "claims, partly supported if some do not, not supported if most do not, none cited if there are none. A "
+        "citation that does not support its claim is a physics error, so name it there and verdict is disagree. "
+        "If activity_data has case_item_this_hour, the entry judges one argument that travel to the past is "
+        "impossible: check that it states what the argument proves and its assumptions correctly, and that its "
+        "nogo_verdict follows; an unjustified verdict either way (holds or has a loophole) is a physics error.\n"
         + json.dumps({"activity_data": item["context"], "entry": item["entry"],
                       "lab_checks_of_the_idea": item.get("idea_result")}, ensure_ascii=False)
     )
@@ -110,7 +117,7 @@ def scout_request(item):
         "physics_errors: the specific errors, or 'none'. idea_assessment: one or two sentences on the idea's main "
         "weakness and whether its test would really rule it out. advice: one sentence for the scout's next idea. "
         "idea_holds: yes or no. idea_is_known: well known, probably known or possibly new; say possibly new only if "
-        "you cannot name prior work.\n"
+        "you cannot name prior work. citations: none cited.\n"
         + json.dumps({"idea": item["entry"], "lab_checks_of_the_idea": item.get("idea_result")}, ensure_ascii=False)
     )
 
@@ -142,9 +149,11 @@ def parse_journal(raw):
     holds = answer.get("idea_holds") if answer.get("idea_holds") in ("yes", "no", "no idea") else "no idea"
     known = answer.get("idea_is_known") if answer.get("idea_is_known") in (
         "well known", "probably known", "possibly new", "no idea") else "no idea"
+    citations = answer.get("citations") if answer.get("citations") in (
+        "supported", "partly supported", "not supported", "none cited") else "none cited"
     return {"verdict": answer["verdict"], "physics_errors": _short(answer["physics_errors"], 500),
             "idea_assessment": _short(answer["idea_assessment"], 500), "advice": _short(answer["advice"], 300),
-            "idea_holds": holds, "idea_is_known": known}
+            "idea_holds": holds, "idea_is_known": known, "citations": citations}
 
 
 def call_groq(key, model, prompt, schema, name, max_tokens=2000):

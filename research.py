@@ -36,7 +36,8 @@ LEDGER_SCHEMA = {
 JOURNAL_LIMITS = {"learned": 320, "open_question": 220, "next_plan": 260, "next_search": 80,
                   "idea": 320, "idea_test": 240, "idea_formula": 160, "idea_derivation": 400, "idea_limit": 120}
 # Older entries and test fixtures may lack the derivation fields; they are read as 'none'.
-OPTIONAL_JOURNAL_FIELDS = ("idea_derivation", "idea_limit")
+OPTIONAL_JOURNAL_FIELDS = ("idea_derivation", "idea_limit", "nogo_verdict")
+NOGO_VERDICTS = ("holds", "has a loophole", "unclear", "none")
 DERIVATION_TEXT = (
     "idea_derivation: 2 or 3 steps that lead to idea_formula, separated by ';', each 'SYMBOL = expression' in the "
     "same allowed symbols, starting from a known law and ending with idea_formula itself; none if idea_formula is "
@@ -137,8 +138,10 @@ JOURNAL_SCHEMA = {
     "properties": {**{key: {"type": "string", "maxLength": limit} for key, limit in JOURNAL_LIMITS.items()},
                    "idea_check": {"type": "string", "enum": ["none", *IDEA_KNOBS, *NEW_PHYSICS_TOOLS]},
                    "idea_value": {"type": "number"},
-                   "previous_idea_verdict": {"type": "string", "enum": list(VERDICTS)}},
-    "required": [*JOURNAL_LIMITS, "idea_check", "idea_value", "previous_idea_verdict"],
+                   "previous_idea_verdict": {"type": "string", "enum": list(VERDICTS)},
+                   # Past track: the verdict on this hour's argument that travel to the past is impossible (case.py).
+                   "nogo_verdict": {"type": "string", "enum": list(NOGO_VERDICTS)}},
+    "required": [*JOURNAL_LIMITS, "idea_check", "idea_value", "previous_idea_verdict", "nogo_verdict"],
     "additionalProperties": False,
 }
 
@@ -253,7 +256,7 @@ MAX_JOURNAL_PROMPT_BYTES = 12_000  # About 3,500 tokens; Qwen's journal run has 
 QWEN_JOURNAL_CTX = 6_144
 
 
-CLOUD_JOURNAL_PROMPT_BYTES = 12_000   # gpt-oss has a long context; this keeps the hourly call small.
+CLOUD_JOURNAL_PROMPT_BYTES = 17_000   # gpt-oss has a long context; room for about 4 KB of paper passages.
 
 
 def journal_prompt(context, limit=MAX_JOURNAL_PROMPT_BYTES):
@@ -261,7 +264,7 @@ def journal_prompt(context, limit=MAX_JOURNAL_PROMPT_BYTES):
     context = dict(context)
     too_big = lambda: len(_journal_text(context).encode("utf-8")) > limit
     for key in ("new_proposals", "proposal_map", "findings_from_other_tracks", "open_puzzles", "approved_lessons",
-                "surviving_formulas"):
+                "surviving_formulas", "evidence_passages"):
         while too_big() and context.get(key):
             context[key] = context[key][:-1]
     while too_big() and context.get("lab_memory") and not str(context["lab_memory"][-1]).startswith("rule: "):
@@ -313,6 +316,20 @@ def _journal_text(context):
         "Schwarzschild radius) with its own: get the number in front right. "
         "surviving_formulas passed those checks earlier: you may build on them, but they are still unverified. "
         "findings_from_other_tracks are the latest checked ideas from the other directions: reuse what they learned. "
+        "The lab's question is whether travel or signalling to the past is possible, and it is proving this either "
+        "way with evidence: nobody has proved it impossible, nobody has shown it possible, and we hope it is "
+        "possible, so look hardest for loopholes but report honestly when one fails. On the past track, "
+        "case_item_this_hour is one argument that it is impossible. In learned, state precisely what that argument "
+        "proves and under which assumptions, name the assumption an escape would need to break, and say whether "
+        "any known physics breaks it; where you can, aim the idea at that assumption. nogo_verdict: holds if no "
+        "known physics breaks its assumptions, has a loophole if a specific assumption fails in a regime physics "
+        "allows (name it), unclear if the evidence does not decide; none when there is no case_item_this_hour. "
+        "evidence_passages are excerpts from the full text of established papers, numbered P1, P2 and so on, each "
+        "with its journal and citation count. A passage reports what its authors claim, not settled fact. Reason "
+        "from them: base learned and the idea on what they show, and cite each one you use inline as [P1]. Cite "
+        "only passages listed here and only for what they actually say; if no passage supports a claim, it is your "
+        "own reasoning, so say so. One paper does not overturn established results (no-signalling, quantum energy "
+        "inequalities, measured time dilation); if a passage conflicts with them, say so instead of deferring to it. "
         "open_puzzles are real measurements or questions known physics has not settled: an idea may try to explain "
         "one, but it must still agree with every other measurement; never use a resolved one. "
         "lab_memory holds what the lab learned before: follow every rule and do not repeat ruled-out ideas (both come from "
@@ -360,7 +377,7 @@ def parse_journal(raw):
             entry.setdefault(key, "none")
     if not isinstance(entry, dict) or entry.keys() != JOURNAL_SCHEMA["properties"].keys():
         raise ValueError("Qwen returned an incomplete journal entry.")
-    if entry["previous_idea_verdict"] not in VERDICTS or entry["idea_check"] not in ("none", *IDEA_KNOBS, *NEW_PHYSICS_TOOLS):
+    if entry["previous_idea_verdict"] not in VERDICTS or entry["idea_check"] not in ("none", *IDEA_KNOBS, *NEW_PHYSICS_TOOLS)             or entry["nogo_verdict"] not in NOGO_VERDICTS:
         raise ValueError("Qwen returned an incomplete journal entry.")
     value = entry["idea_value"]
     if type(value) not in (int, float) or value != value or abs(value) == float("inf"):
@@ -659,6 +676,7 @@ class Research:
             "cycles_completed": cycles_now,
             "open_puzzles": puzzle_packet(),
             "track_this_hour": track,
+            **({"case_item_this_hour": self.case_item()} if track == "past" else {}),
             "findings_from_other_tracks": self.findings_from_other_tracks(track),
             **({"new_physics_check_this_hour": self.new_physics_check()} if track == "new physics" else {}),
         }
@@ -687,6 +705,25 @@ class Research:
             if not isnone(item["entry"].get("idea", "")) and entry_track(item) == track:
                 return item
         return None
+
+    def case_item(self):
+        """The argument against travel to the past that this past-track entry examines; the arguments in turn."""
+        import case
+
+        with self.lock:
+            count = self.db.execute("SELECT count(*) FROM journal WHERE json_extract(context, "
+                                    "'$.case_item_this_hour.id') IS NOT NULL").fetchone()[0]
+        return case.prompt_item(case.item_for(count))
+
+    def case_assessments(self, checked_entries=frozenset()):
+        """Verdicts that past-track entries gave on their argument, oldest first. checked_entries: ids of entries
+        the independent checker agreed with."""
+        with self.lock:
+            rows = self.db.execute("SELECT id, json_extract(entry, '$.nogo_verdict'), "
+                                   "json_extract(context, '$.case_item_this_hour.id') FROM journal "
+                                   "WHERE json_extract(context, '$.case_item_this_hour.id') IS NOT NULL ORDER BY id").fetchall()
+        return [{"entry": entry_id, "verdict": verdict, "item": item, "checked": entry_id in checked_entries}
+                for entry_id, verdict, item in rows if verdict in NOGO_VERDICTS[:3]]
 
     def journal_track(self):
         """The journal takes the three tracks in turn, one per entry."""

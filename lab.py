@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -16,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import dossier
 import judge
 import ladder
 import precheck
@@ -48,13 +50,18 @@ CPU_HEAT_RESUME = 95
 CPU_COOLDOWN = 15 * 60
 GPU_FAILURES_BEFORE_SKIP = 2
 GPU_SKIP_SECONDS = 30 * 60
+WORKER_ERROR_PAUSE = 2 * 60   # After an unexpected error the research thread waits, then carries on.
 CYCLE_INTERVAL = 60  # Seconds between scheduled cycles, so paper sites get at most one search set a minute.
 THERMAL_HOLD = "Research is cooling down. The dashboard remains available."
 FOCUS = {
-    "title": "Can one bit be received before it was sent?",
-    "summary": "Primary: can a single bit reach its own past, even by a fraction of a second? Future: travel into the "
-               "future is proven by time dilation; find how to build a trip that sends a person years ahead. New "
-               "physics: changes to known laws, tested against real measurements. The tracks share their findings.",
+    "title": "Is travel to the past possible? Proving it either way, with evidence.",
+    "summary": "Nobody has proved that travel or signalling to the past is impossible, and nobody has shown that it "
+               "is possible. The lab builds the case both ways: every argument that it is impossible is examined "
+               "for what it really proves and which assumption it rests on, and every route that might allow it, "
+               "down to a single bit sent back a fraction of a second, is tested against known physics. We hope it "
+               "is possible, so the lab looks hardest for loopholes, and it reports plainly when one fails. Travel "
+               "into the future (already proven by time dilation) and changes to known laws are side tracks that "
+               "feed the same question.",
 }
 
 
@@ -326,8 +333,12 @@ class Lab:
         self.bench = reliability_bench.Bench(self.db, self.lock)   # Weekly hidden-answer test of the writer.
         self.judge = judge.Judge(self.db, self.lock, self.directory)
         self.reports = report.Reports(self.db, self.lock, self.directory)
+        self.dossiers = dossier.Dossiers(self.db, self.lock, self.directory)
+        self.dossier_after = 0.0  # Chapters are written one at a time, CHAPTER_GAP apart.
         self.journal_path = self.notebook.with_name("lab-journal.md")
-        self.meaning = None       # (vector index, embedder) once search by meaning is turned on; see enable_meaning_search.
+        self.meaning = None       # (vector index, embedder, reranker) once search by meaning is on; see enable_meaning_search.
+        self.corpus = None        # Full-text passages of the key papers (corpus.py), opened with search by meaning.
+        self.key_papers = ([], 0.0)   # (key papers, when chosen); rechosen once a day.
         self._load_openalex_key()
         self._restore_archived_sources()
         self.paused = bool(self._read("paused", False))
@@ -893,8 +904,10 @@ class Lab:
                 "openalex": openalex_status(), "lab_health": self.health_report(),
                 "teacher": self.teacher.summary(), "scout": self.scout.summary(), "judge": self.judge.summary(),
                 "training": self.training,
+                "case": self.case_summary(),
                 "reliability": self.bench.summary(),
                 "reports": {"items": self.reports.list(), "pending": self.reports.pending(), "status": self.reports.status},
+            "dossiers": {"items": self.dossiers.list(), "pending": self.dossiers.pending(), "status": self.dossiers.status},
                 "knowledge": {
                     "journal": self.db.execute("SELECT count(*) FROM journal").fetchone()[0],
                     "scout": self.db.execute("SELECT count(*) FROM scout_ideas").fetchone()[0],
@@ -957,8 +970,8 @@ class Lab:
         return True, message
 
     def enable_meaning_search(self):
-        """Start the local embedding model in the background and, once it answers, search by meaning as well as
-        by keywords. Off by default (tests never start a model server); main() turns it on."""
+        """Start the local embedding model and reranker in the background and, once they answer, search by
+        meaning as well as by keywords. Off by default (tests never start a model server); main() turns it on."""
         import embeddings
 
         def begin():
@@ -969,9 +982,17 @@ class Lab:
                 self.event("system", "Search by meaning is off: the local embedding model is not installed or did "
                                      "not start. Keyword search continues.")
                 return
-            self.meaning = (index, embedder)
-            self.scout.rank = lambda query, library, limit: embeddings.hybrid_rank(query, library, limit, index, embedder)
-            self.event("system", f"Search by meaning is on ({index.count():,} papers indexed so far).")
+            reranker = embeddings.Reranker()
+            if not reranker.start(wait=120):
+                reranker = None   # Search by meaning still works; the best candidates are just not reordered.
+            import corpus
+
+            self.corpus = corpus.Corpus(self.directory / "passages.sqlite3")
+            self.meaning = (index, embedder, reranker)
+            self.scout.rank = lambda query, library, limit: self._ranked(query, library, limit)
+            self.event("system", f"Search by meaning is on ({index.count():,} papers indexed so far)"
+                       + (", with a reranker reading the best 50 candidates." if reranker else
+                          "; the reranker is not installed or did not start."))
 
         threading.Thread(target=begin, name="embeddings", daemon=True).start()
 
@@ -984,12 +1005,40 @@ class Lab:
             return rank_papers(query, all_papers, limit=8)
         import embeddings
 
-        index, embedder = self.meaning
+        index, embedder, _ = self.meaning
         try:
             index.add(all_papers, embedder, limit=300, should_stop=self.stop.is_set)
         except OSError:
             pass   # The model server is busy or restarting; search with what is indexed.
-        return embeddings.hybrid_rank(query, all_papers, 8, index, embedder)
+        ranked = self._ranked(query, all_papers, 8)
+        self._grow_corpus(all_papers)
+        return ranked
+
+    def _grow_corpus(self, all_papers, per_cycle=2):
+        """Read the full text of up to two more key papers each cycle; the key papers are rechosen daily."""
+        if not self.corpus:
+            return
+        chosen, when = self.key_papers
+        try:
+            if not chosen or time.time() - when > 24 * 60 * 60:
+                chosen = self.corpus.key_papers(all_papers, self._ranked)
+                self.key_papers = (chosen, time.time())
+            read = self.corpus.add_papers(chosen, self.meaning[1], budget=per_cycle, should_stop=self.stop.is_set)
+        except OSError:
+            return
+        if read:
+            summary = self.corpus.summary()
+            self.event("search", f"Read the full text of {read} more key paper{'s' if read != 1 else ''}; "
+                                 f"{summary['papers_read']} papers ({summary['passages']:,} passages) are now available to cite.")
+
+    def _ranked(self, query, library, limit):
+        """Keywords and meaning fused, then the best 50 reordered by the reranker when it is running."""
+        import embeddings
+
+        index, embedder, reranker = self.meaning
+        depth = embeddings.RERANK_DEPTH if reranker else limit
+        candidates = embeddings.hybrid_rank(query, library, depth, index, embedder)
+        return embeddings.rerank(query, candidates, reranker, limit)
 
     def start(self):
         from experiments import tool_digest
@@ -1020,9 +1069,13 @@ class Lab:
         if not self.review_finished.wait(5):
             return
         if self.meaning:
-            index, embedder = self.meaning
-            embedder.stop()
+            index, embedder, reranker = self.meaning
+            for server in (embedder, reranker):
+                if server:
+                    server.stop()
             index.close()
+        if self.corpus:
+            self.corpus.close()
         self.db.close()
 
     def _sample(self):
@@ -1111,14 +1164,37 @@ class Lab:
         try:
             while not self.stop.is_set():
                 self.wake.clear()
-                self._update_awake()
-                if self._tick():
+                try:
+                    self._update_awake()
+                    if self._tick():
+                        continue
+                except Exception as error:   # One failed job must not stop the research thread for good.
+                    self._worker_error(error)
+                    self.wake.wait(WORKER_ERROR_PAUSE)
                     continue
                 self.wake.wait(RESOURCE_RECHECK_SECONDS)
         finally:
             if self.keep_awake:
                 set_keep_awake(False)
                 self.keep_awake = False
+
+    def _worker_error(self, error):
+        """Record an unexpected error in the research thread: a line in the feed and the full traceback on disk."""
+        frame = traceback.extract_tb(error.__traceback__)[-1] if error.__traceback__ else None
+        where = f" in {Path(frame.filename).name}:{frame.lineno} ({frame.name})" if frame else ""
+        try:
+            with (self.directory / "worker-errors.log").open("a", encoding="utf-8") as log:
+                log.write(f"{timestamp()}\n{''.join(traceback.format_exception(error))}\n")
+        except OSError:
+            pass
+        try:
+            with self.lock:
+                self.running = False
+            self.event("system", f"The research worker hit an error{where}: {type(error).__name__}: "
+                                 f"{str(error)[:200]}. It will try again in {WORKER_ERROR_PAUSE // 60} minutes; "
+                                 "details are in worker-errors.log in the data folder.")
+        except Exception:
+            pass
 
     def _update_awake(self):
         """Keep the laptop awake only while research can run: plugged in, unpaused and not cooling down."""
@@ -1175,6 +1251,8 @@ class Lab:
             self._start_bench()   # Runs in the background on the network only; the tick carries on.
         if not self.paused and not busy and self.teacher.enabled and self._report_step():
             return True
+        if not self.paused and not busy and self.teacher.enabled and self._dossier_step():
+            return True
         # Reviews and research jobs (map, journal) take turns on the GPU so neither starves.
         if review_ready and self.last_gpu_job != "review":
             self.last_gpu_job = "review"
@@ -1196,7 +1274,26 @@ class Lab:
         context = self.research.journal_context(last["at"] if last else "", self.cycles)
         if context and (feedback := self.teacher.journal_feedback()):
             context["reviewer_feedback"] = feedback
+        if context and (passages := self._passages_for(context)):
+            context["evidence_passages"] = passages
         return context
+
+    def _passages_for(self, context):
+        """Full-text passages from the key papers that bear on this entry's question, for the writer to cite."""
+        if not (self.meaning and self.corpus):
+            return []
+        import corpus
+
+        _, embedder, reranker = self.meaning
+        question = " ".join(str(part) for part in (
+            {"past": "Can a single bit be received before it was sent?",
+             "future": "How could a person be sent years into the future?",
+             "new physics": "Which change to known physics survives real measurements?"}.get(context.get("track_this_hour"), ""),
+            context.get("previous_idea", ""), context.get("previous_plan", "")) if part and part != "none")
+        try:
+            return corpus.passages_for_prompt(self.corpus.search(question, embedder, reranker, limit=5), words=120)
+        except OSError:
+            return []
 
     def _cloud_journal_ready(self):
         return self.teacher.enabled and time.time() >= self.journal_cloud_retry_at
@@ -1221,7 +1318,9 @@ class Lab:
                 raise RuntimeError(str(error)) from None
             return research.parse_journal(research.clip_journal(raw))
 
-        entry, note = precheck.check_and_fix(entry, rewrite, context=context, failed=self._failed_ideas())
+        failed = self._failed_ideas()
+        entry, note = precheck.check_and_fix(entry, rewrite, context=context, failed=failed)
+        entry = self._self_check(entry, context, failed)
         context["written_by"] = self.teacher.model
         if note:
             context["draft_check"] = note
@@ -1230,6 +1329,49 @@ class Lab:
         self._announce_fix(note, self.teacher.model)
         self._announce_journal(saved, self.teacher.model)
         return True
+
+    def case_summary(self):
+        """The case for and against travel to the past, with the verdicts the journal has given so far."""
+        import case
+
+        with self.lock:
+            agreed = {int(ref) for (ref,) in self.db.execute(
+                "SELECT ref FROM teacher_checks WHERE kind='journal' AND verdict='agree'") if str(ref).isdigit()}
+        return case.summary(self.research.case_assessments(agreed))
+
+    def _self_check(self, entry, context, failed):
+        """Run the draft's checks, show the writer the results, and keep one revision if it is no worse.
+        The results and what changed are kept in the entry's context (self_check)."""
+        import selfcheck
+
+        try:
+            results = selfcheck.preview(entry, idea_verdict)
+        except (OSError, ValueError) as error:
+            context["self_check"] = {"results": [], "revised": False, "error": str(error)[:200]}
+            return entry
+        if not results:
+            return entry
+        record = {"results": results, "revised": False, "changed": []}
+        context["self_check"] = record
+        try:
+            raw, _ = self.teacher._call(selfcheck.revise_prompt(context, entry, results, precheck.FIX_PROMPT_BYTES),
+                                        research.CLOUD_JOURNAL_SCHEMA, "journal_self_check", max_tokens=4000)
+            revised = research.parse_journal(research.clip_journal(raw))
+        except (teacher.TeacherError, ValueError) as error:
+            record["error"] = str(error)[:200]
+            return entry
+        before = len(precheck.problems(entry, context, failed))
+        after = precheck.problems(revised, context, failed)
+        changed = selfcheck.changed_fields(entry, revised)
+        if changed and len(after) <= before:
+            record.update(revised=True, changed=changed)
+            self.event("review", f"Self-check: {self.teacher.model} read its draft's own checks "
+                                 f"({'; '.join(f'{r['check']}: {r['verdict']}' for r in results)}) and revised "
+                                 f"{', '.join(changed)} before saving.")
+            return revised
+        if changed:
+            record["rejected"] = after[:3]       # The revision broke a quick check; the draft is kept.
+        return entry
 
     def _announce_fix(self, note, writer):
         if note and note.get("check_set_by_lab"):
@@ -1330,9 +1472,7 @@ class Lab:
 
     def _scout_step(self):
         """Ask the cloud idea scout for one idea, then run it through the lab's checks like a journal idea."""
-        from papers import search_arxiv
-
-        saved = self.scout.step(timestamp(), arxiv_search=search_arxiv)
+        saved = self.scout.step(timestamp(), arxiv_search=self._live_prior_work)
         if not saved:
             return
         if "error" in saved:
@@ -1346,9 +1486,21 @@ class Lab:
                              origin={"scout_idea": saved["id"]})
         self._note_ladder()
 
+    @staticmethod
+    def _live_prior_work(terms):
+        """Live searches for earlier work: arXiv and OpenAlex. A failed source leaves the other's results."""
+        from papers import search_arxiv, search_openalex
+
+        found = []
+        for search in (search_arxiv, search_openalex):
+            try:
+                found += search(terms)
+            except Exception:
+                pass
+        return found
+
     def _novelty_step(self):
         """Search earlier papers for one journal idea at step 3 or higher, so step 5 rests on real sources."""
-        from papers import search_arxiv
         from teacher import TeacherError
 
         if time.time() < self.novelty_after:
@@ -1361,7 +1513,7 @@ class Lab:
         entry = entries[position["entry"]]["entry"]
         words = re.findall(r"[A-Za-z][A-Za-z-]{3,}", entry["idea"])
         terms = " ".join(dict.fromkeys(w.lower() for w in words))[:120]
-        related = self.scout._related(terms, search_arxiv)
+        related = self.scout._related(terms, self._live_prior_work)
         try:
             raw, _ = self.teacher._call(
                 scout.novelty_prompt(entry["idea"] + " " + str(entry.get("idea_formula", "")),
@@ -1396,7 +1548,18 @@ class Lab:
             self.event("review", line)
 
         self.event("review", "Started the weekly reliability test of the writer (hidden answers, with and without memory).")
-        self.bench.start(ask, lambda: self.research.memory_block(count_use=False), done, timestamp())
+        def passages(question):
+            if not (self.meaning and self.corpus):
+                return []
+            import corpus
+
+            try:
+                return corpus.passages_for_prompt(self.corpus.search(question, self.meaning[1], self.meaning[2], limit=4),
+                                                  words=120)
+            except OSError:
+                return []
+
+        self.bench.start(ask, lambda: self.research.memory_block(count_use=False), done, timestamp(), passages)
 
     def _run_idea_check(self, saved, store=None, label=None, origin=None):
         """Run the calculation and the formula check chosen for an idea, and attach the outcome."""
@@ -1528,6 +1691,145 @@ class Lab:
         rows = [position for item, verdict, novelty, second in self._ladder_items(limit)
                 if (position := ladder.climb(item, verdict, novelty, second))]
         return sorted(rows, key=lambda row: str(row.get("at") or ""), reverse=True)
+
+    def request_dossier(self, request):
+        """Queue a full evidence dossier for one idea on the ladder; ideas at step 5 get one automatically."""
+        source, ref = request.get("source"), request.get("id")
+        if source not in ("journal", "scout") or not learning.positive_id(ref):
+            return 400, {"ok": False, "message": "Choose an idea on the ladder."}
+        if not self.teacher.enabled:
+            return 409, {"ok": False, "message": "Dossiers are written by the Groq model: add groq-key.txt first."}
+        if not any(row["source"] == source and row["entry"] == ref for row in self.ladders()):
+            return 404, {"ok": False, "message": "That idea is not on the ladder."}
+        if self.dossiers.has(source, ref):
+            return 409, {"ok": False, "message": "This idea already has a dossier, finished or being written."}
+        self.dossiers.request(source, ref, timestamp())
+        self.wake.set()
+        hours = len(dossier.CHAPTERS) * dossier.CHAPTER_GAP / 3600
+        return 202, {"ok": True, "message": f"Dossier queued. It is written one chapter at a time, about "
+                                            f"{hours:.0f} hours in all, so the journal keeps its share of the free allowance."}
+
+    def _dossier_step(self):
+        """One piece of work on an evidence dossier: gather the evidence, write one chapter, review, or render."""
+        if time.time() < self.dossier_after:
+            return False
+        row = self.dossiers.unfinished()
+        return self._advance_dossier(row) if row else self._start_dossier()
+
+    def _start_dossier(self):
+        wanted = self.dossiers.pending()
+        items = {(position["source"], item["id"]): (position, item, verdict, novelty, second)
+                 for item, verdict, novelty, second in self._ladder_items(60)
+                 if (position := ladder.climb(item, verdict, novelty, second))}
+        for (source, ref), (position, *_rest) in items.items():
+            if position["level"] >= dossier.DOSSIER_LEVEL and not self.dossiers.has(source, ref) \
+                    and (source, ref) not in wanted:
+                wanted.append((source, ref))
+        if not wanted:
+            return False
+        source, ref = wanted[0]
+        if (source, ref) not in items:
+            self.dossiers.drop_request(source, ref)
+            return True
+        position, item, verdict, novelty, second = items[(source, ref)]
+        self.event("review", f"Gathering evidence for a dossier on {position['label']}: calculator sweep, "
+                             "earlier work, full-text passages and confirmed references.")
+        evidence = self._dossier_evidence(position, item, verdict, novelty, second)
+        self.dossiers.start(source, ref, position["level"], position.get("track") or "past", evidence, timestamp())
+        self.dossier_after = time.time() + 60
+        sweep_rows = len((evidence.get("sweep") or {}).get("rows", []))
+        self.event("review", f"Started an evidence dossier for {position['label']}: {sweep_rows} sweep point(s), "
+                             f"{len(evidence['_sources'])} confirmed source(s), {len(evidence['_passages'])} passage(s). "
+                             f"{len(dossier.CHAPTERS)} chapters follow, one about every "
+                             f"{dossier.CHAPTER_GAP // 60} minutes.")
+        return True
+
+    def _dossier_evidence(self, position, item, verdict, novelty, second):
+        """Everything the lab knows about one idea, gathered by code before any chapter is written."""
+        import case
+        import experiments
+
+        entry = item.get("entry") or {}
+        result = item.get("idea_result") or {}
+        tool = result.get("tool")
+        knob = research.IDEA_KNOBS.get(tool)
+        table = None
+        if knob and tool in experiments._TOOLS:
+            table = dossier.sweep(tool, knob, (result.get("inputs") or {}).get(knob, entry.get("idea_value")),
+                                  experiments.run_experiment, idea_verdict)
+        related = self.scout._related(position["idea"][:160], self._live_prior_work)
+        passages = []
+        if self.meaning and self.corpus:
+            _, embedder, reranker = self.meaning
+            try:
+                passages = self.corpus.search(f"{position['idea']} {position.get('formula') or ''}"[:500],
+                                              embedder, reranker, limit=8)
+            except OSError:
+                passages = []
+        judge_result = second if second and not second.get("pending") else None
+        sources, rejected = report.verify(dossier.source_candidates(tool, related, judge_result, passages),
+                                          limit=dossier.MAX_SOURCES)
+        later = []
+        if position["source"] == "journal":
+            with self.lock:
+                rows = self.db.execute("SELECT id, entry FROM journal WHERE json_extract(context, '$.previous_idea_entry') = ? "
+                                       "ORDER BY id", (item["id"],)).fetchall()
+            for later_id, raw in rows:
+                later_entry = json.loads(raw)
+                later.append({"entry": later_id, "verdict": later_entry.get("previous_idea_verdict", ""),
+                              "learned": str(later_entry.get("learned", ""))[:400]})
+        pick = lambda data, keys: {key: data.get(key) for key in keys if data and data.get(key) is not None}
+        context = item.get("context") or {}
+        return {
+            "idea": position["idea"], "track": position.get("track") or "past",
+            "proposed_by": ("the idea scout (gpt-oss-120b)" if position["source"] == "scout"
+                            else f"the journal writer ({context.get('written_by') or 'gpt-oss-120b or Qwen3 4B'})"),
+            "formula": position.get("formula"), "derivation": entry.get("idea_derivation"),
+            "limit": entry.get("idea_limit"), "how_it_could_be_ruled_out": entry.get("idea_test"),
+            "writer_reasoning": entry.get("learned"),
+            "formula_check": (result.get("formula") or {}).get("summary"),
+            "derivation_check": (result.get("derivation") or {}).get("summary"),
+            "calculator": tool, "inputs": result.get("inputs"), "verdict": result.get("verdict"),
+            "calculation": result.get("summary"), "k_max": result.get("k_max"), "prediction": result.get("prediction"),
+            "sweep": table, "bounds": result.get("experiments"),
+            "checker_review": pick(verdict, ("idea_holds", "idea_is_known", "idea_assessment", "physics_errors", "verdict")),
+            "judge_review": pick(judge_result, ("idea_holds", "idea_is_known", "reason", "closest_work")),
+            "prior_work_search": novelty,
+            "related_papers": [{key: paper.get(key) for key in ("title", "year", "abstract")} for paper in related[:8]],
+            "later_journal_verdicts": later,
+            "case_against": [pick(arg, ("name", "claim", "standing", "assumptions")) for arg in case.AGAINST],
+            "case_for": [pick(arg, ("name", "claim", "standing")) for arg in case.FOR],
+            "ladder": {"step": position["level"], "of": 8, "status": position["status"]},
+            "rejected_sources": len(rejected),
+            "_sources": sources, "_passages": dossier.number_passages(passages, sources),
+        }
+
+    def _advance_dossier(self, row):
+        from teacher import TeacherError
+
+        checker = self.teacher.checker_for(self.teacher.model)
+
+        def write(prompt):
+            return self.teacher._call(prompt, dossier.CHAPTER_SCHEMA, "dossier_chapter", max_tokens=8000)[0]
+
+        def review(prompt):
+            return self.teacher._call(prompt, dossier.REVIEW_SCHEMA, "dossier_review", max_tokens=6000, model=checker)[0]
+
+        label = f"{'scout idea' if row['source'] == 'scout' else 'journal entry'} #{row['ref']}"
+        try:
+            done = self.dossiers.advance(row, write, review, f"{self.teacher.model} (Groq)", f"{checker} (Groq)")
+        except (TeacherError, dossier.DossierError, report.ReportError, OSError, ValueError) as error:
+            gave_up = self.dossiers.failed_once(row)
+            self.dossier_after = time.time() + dossier.RETRY_GAP
+            self.dossiers.status = f"Dossier paused: {str(error)[:160]}"
+            self.event("guard", f"Evidence dossier for {label} " + ("stopped after repeated failures: " if gave_up
+                                                                    else "will retry in an hour: ") + str(error)[:200])
+            return True
+        finished = done.startswith("the documents")
+        self.dossier_after = time.time() + (0 if finished else dossier.CHAPTER_GAP)
+        self.dossiers.status = f"Last dossier step at {timestamp()[11:16]} UTC: {done}."
+        self.event("review", f"Evidence dossier for {label}: wrote {done}.")
+        return True
 
     def request_report(self, request):
         """Queue an evidence report for one idea on the ladder (the worker writes it in the background)."""
@@ -1890,14 +2192,14 @@ def build_server(lab, port):
         def _local(self):
             return self.headers.get("Host") in (f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}")
 
-        def _reply(self, code, content_type, content):
+        def _reply(self, code, content_type, content, policy=None):
             self.send_response(code)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(content)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+            self.send_header("Content-Security-Policy", policy or "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
             self.end_headers()
             try:
                 self.wfile.write(content)
@@ -1944,6 +2246,14 @@ def build_server(lab, port):
                             else "text/html; charset=utf-8")
                     return self._reply(200, kind, file.read_bytes())
                 return self._json(404, {"ok": False, "message": "This report is not available."})
+            if found := re.fullmatch(r"/dossiers/(dossier-(?:journal|scout)-[0-9]{1,9}-[0-9]{8}-[0-9]{6})\.(docx|html)", path):
+                file = lab.dossiers.folder / f"{found[1]}.{found[2]}"
+                if file.is_file():
+                    if found[2] == "docx":
+                        return self._reply(200, "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                           file.read_bytes())
+                    return self._reply(200, "text/html; charset=utf-8", file.read_bytes(), policy=dossier.PAGE_POLICY)
+                return self._json(404, {"ok": False, "message": "This dossier is not available."})
             if path == "/research-memory.md":
                 if lab.notebook.is_file():
                     return self._reply(200, "text/plain; charset=utf-8", lab.notebook.read_bytes())
@@ -1995,7 +2305,7 @@ def build_server(lab, port):
                 code, result = lab.update_lesson(body)
                 return self._json(code, result)
             if self.path == "/api/reports":
-                code, result = lab.request_report(body)
+                code, result = lab.request_dossier(body) if body.get("kind") == "dossier" else lab.request_report(body)
                 return self._json(code, result)
             ok, message = lab.action(body.get("action"))
             return self._json(200 if ok else 409, {"ok": ok, "message": message})

@@ -116,6 +116,20 @@ def problems(entry, context=None, failed=()):
                      "of how the loop is made (casimir_throat, warp_wall_qei, gott_strings, kerr_ctc, time_machine_horizon or "
                      "new_physics_past), "
                      "or keep ctc_qubit and accept that the idea stays at step 2.")
+    if context.get("case_item_this_hour") and entry.get("nogo_verdict", "none") == "none":
+        found.append(f"This hour examines \"{context['case_item_this_hour'].get('name')}\": set nogo_verdict to holds, "
+                     "has a loophole or unclear, and explain it in learned.")
+    passages = context.get("evidence_passages") or []
+    if passages:
+        import corpus
+
+        unknown = sorted(number for number in corpus.cited(entry) if not 1 <= number <= len(passages))
+        if unknown:
+            found.append(f"The entry cites {', '.join(f'[P{n}]' for n in unknown)}, but only [P1] to [P{len(passages)}] "
+                         "were given. Cite only the evidence_passages listed.")
+        if not corpus.cited({"learned": entry.get("learned", "")}):
+            found.append("learned cites no passage. Base it on the evidence_passages and cite the ones you use as "
+                         "[P1], or say plainly that it is your own reasoning.")
     if found and found[0].startswith("This repeats"):
         return found                       # Nothing else matters until the idea itself changes.
     if tool in research.NEW_PHYSICS_TOOLS:
@@ -152,7 +166,7 @@ WRITING_TEXT = ("Write every multiplication with * (G*a, not G a) and powers wit
 FIX_ROUNDS = 2
 
 
-FIX_PROMPT_BYTES = 8_500      # Instructions are about 6.4 KB; the rest holds rules and memory. The draft and mistakes come on top.
+FIX_PROMPT_BYTES = 10_000     # Instructions are about 7.8 KB; the rest holds rules and memory. The draft and mistakes come on top.
 
 
 def fix_prompt(context, draft, found):

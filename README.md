@@ -2,9 +2,9 @@
 
 *Discovering physics beyond the arrow of time.*
 
-TimeLine is a self-checking AI research laboratory that runs on one laptop, around the clock. It reads the physics literature, writes one research idea every hour about travel to the past, travel to the future, or new physics, and turns every idea into a calculation that can rule it out. New laws must survive real measurements. Nothing is ever called a discovery.
+TimeLine is a self-checking AI research laboratory that runs on one laptop, around the clock. Its question: **is travel or signalling to the past possible?** Nobody has proved it impossible, and nobody has shown it possible, so the lab builds the case both ways with evidence. We hope it is possible, so it looks hardest for loopholes, and it reports plainly when one fails. It reads the physics literature, writes one research idea every hour, and turns every idea into a calculation that can rule it out. New laws must survive real measurements. Nothing is ever called a discovery.
 
-**Technical report:** [TimeLine: A Self-Checking AI Laboratory for the Physics of Time Travel](paper/TimeLine-Technical-Report.pdf) (30 pages: architecture, UML diagrams, algorithms, tests, results and the problems we found).
+**Technical report:** [TimeLine: A Self-Checking AI Laboratory for the Physics of Time Travel](paper/TimeLine-Technical-Report.pdf) (second edition, 43 pages: architecture, UML diagrams, algorithms, search and full-text reading, the case file, tests, results and the problems we found).
 
 <p align="center"><img src="showcase/timeline-poster.png" alt="TimeLine Research poster" width="460"></p>
 
@@ -14,6 +14,8 @@ TimeLine is a self-checking AI research laboratory that runs on one laptop, arou
 - **Every idea is tested.** Formulas are checked for units in a sandbox. A formula for a quantity the lab already knows (photon energy in a throat, Casimir or throat energy density, clock time, Schwarzschild radius) is also compared with the lab's own: exact laws must match exactly, estimates within a factor of 4. A wrong number in front stops the idea at step 2, because units alone cannot catch it. Each idea runs one calculator, and the calculators are order-of-magnitude estimates from published arguments.
 - **New physics against real data.** A proposed change to the clock law is bounded by six clock experiments, from lithium ions at 0.338c to muons at γ = 29.33 and the star S2. A proposed change to the Casimir law is bounded by three force experiments.
 - **Check and fix.** Mechanical mistakes (units, symbols, inputs, the wrong check) are caught and sent back to the writer before an idea is saved.
+- **Self-check before saving.** The lab runs the draft's own calculation, formula and derivation checks in the sandbox and shows the writer the results; it may revise once, as a physicist corrects a page after working it out. The revision is kept only if it passes the quick checks at least as well as the draft.
+- **The case, both ways.** Seven arguments that past travel is impossible are examined one per past-track entry: what each really proves, how firmly, and which assumption an escape would have to break. The Overview shows each verdict and whether the independent checker agreed.
 - **An eight-step evidence ladder.** Steps 1 to 5 are automatic, with a teacher model, a prior-work search and an independent judge. Steps 6 to 8 need people and experiments.
 - **Safe to leave running.** It works only on AC power, pauses for CPU load, CPU heat and GPU temperature, and runs calculations in an isolated process with network access blocked.
 
@@ -128,7 +130,22 @@ Their verdicts are "within reach" or "beyond today", using stated lines: 1% of a
 | Tuning: keywords → keywords + meaning | 85% → 87.5% | 95% → 97.5% | 0.672 → 0.680 |
 | Held-out: keywords → keywords + meaning | 100% → 95% | 100% → 100% | 0.745 → 0.781 |
 
-The gain is real but small; with 60 phrases, most of these differences are one or two phrases. Meaning alone was tried too and was best on the held-out set (MRR 0.806) but worst on the tuning set (0.592), so both are used together. The useful finding is that a right paper is now in the top 50 for 97.5–100% of phrases: what remains is the order within those 50, which is the job of a reranker. Phrases that still miss the top 10 include "Hawking time machines forbidden by vacuum polarization" (rank 20) and "Ford Roman quantum inequality wormhole" (rank 34).
+The gain is real but small; with 60 phrases, most of these differences are one or two phrases. Meaning alone was tried too and was best on the held-out set (MRR 0.806) but worst on the tuning set (0.592), so both are used together. A right paper is now in the top 50 for 97.5–100% of phrases, so what remains is the order within those 50.
+
+**Reading the papers, not just their abstracts** (`corpus.py`). An abstract says what a paper claims; the derivation, assumptions and limits are inside. The lab keeps the full text of its key papers: for 20 core questions (quantum inequalities and wormholes, chronology protection, Deutsch and postselected CTCs, no-signalling, Casimir measurements, Gott strings, the Kerr interior, warp drives, time-dilation tests and others) it takes the best matches, finds each paper's arXiv version (directly, or through OpenAlex for journal DOIs), and reads it from ar5iv, arXiv's HTML rendering, which keeps every equation's LaTeX. At most one request goes to arXiv every 3 seconds, as arXiv asks; a paper that fails to load is tried again after 6 hours. Each paper is split into passages of about 200 words, labelled with their section, and embedded. Full texts stay in `passages.sqlite3` in the data folder and are never published. The search cycle reads two more key papers each time, and the key papers are rechosen daily.
+
+**Only established, relevant passages.** Giving the writer passages can make it worse, and the lab measured that before turning it on. On 24 benchmark questions (deriving, judging claims, weighing evidence), the writer answered 24/24 on its own and only 21/24 when given the four best-matching passages: it backed away from settled physics after reading speculative papers (for example, it stopped calling entanglement-based signalling refuted after reading a paper on signalling to the past with postselected loops). Keeping only papers cited at least 10 times (citation counts and journals from OpenAlex) still gave 20/24, now because of off-topic passages: the rest-energy question was given warp-drive passages. So two filters are applied: passages come only from papers cited at least 10 times (34 of the 62 read), and each must score at least −2 on the reranker for that question (an on-topic passage scored −0.75 where unrelated ones scored −5 and −11). Under the gate, the four questions that went wrong got no passages at all, and the nine that did get passages had all been answered correctly with them. This removes the harm measured; it does not show a gain, because these questions are textbook level and the writer already gets them all right. The weekly hidden-answer test therefore asks every question that passes the gate a third time, with its passages, and records with versus without, so the lab keeps measuring whether reading the literature helps.
+
+**The writer reasons from passages and cites them.** Each hourly journal entry is given up to five passages that pass both filters and best bear on its question (found by meaning, ordered by the reranker, at most two per paper), numbered [P1] to [P5], each labelled with its journal and citation count. It is told that a passage reports what its authors claim, not settled fact, and that one paper does not overturn established results such as no-signalling, quantum energy inequalities or measured time dilation. Often no passage passes; then the entry is written as before. It is told to base what it learned and its idea on them, to cite each one it uses inline as [P1], to cite only for what a passage actually says, and to say plainly when a claim is its own reasoning. The quick checks send back a draft that cites a passage it was not given, or whose "learned" cites none. The independent checker model then reads every cited passage and reports whether the citations are supported, partly supported or not supported; a citation that does not support its claim counts as a physics error. The journal page lists the passages each entry read, and the Learning page shows the citation verdict with each check.
+
+**Reranking.** A reranker, bge-reranker-v2-m3 (636 MB, Q8_0, SHA-256 checked), runs in a second local `llama-server`. Unlike the embedding model, it reads the search phrase and each paper together and scores how well the paper answers it, so it only reorders the best 50 candidates. Its order is blended with the fused order by reciprocal rank; it adds about 2.7 s per search. The journal's search cycle and the idea scout both use it. If it is missing or stops, search goes on without it.
+
+| Same tests | Top 10 | Top 50 | Mean reciprocal rank |
+|---|---|---|---|
+| Tuning: fused → reranker order alone → blend | 87.5% → 85% → **87.5%** | 97.5% | 0.680 → 0.696 → **0.725** |
+| Held-out: fused → reranker order alone → blend | 95% → 100% → **100%** | 100% | 0.781 → 0.722 → **0.820** |
+
+The blend is better than either order alone on both sets. From the original keyword search to now: top 10 went from 77.5% to 87.5% (tuning) and 90% to 100% (held-out); mean reciprocal rank from 0.605 to 0.725 and 0.693 to 0.820. What no search over titles and abstracts fixes is a phrase that names only the authors of a result the paper itself does not name: "Hawking time machines forbidden by vacuum polarization" still ranks 23rd and "Ford Roman quantum inequality wormhole" 25th.
 
 **CPU heat.** Windows reports a CPU *performance limit*, normally 100%. When it stays below 85% for three readings in a row, the CPU is being slowed for heat. Research and reviews then pause for 15 minutes and resume once the limit is back above 95%. This hold survives a restart and works alongside the GPU temperature hold.
 
@@ -177,6 +194,24 @@ New-physics turns alternate between the clock law above (future) and the negativ
 4. **Can it open a wormhole?** With `k` at that limit, it scans plate gaps from one atom (0.1 nm) to 1 µm. It finds the smallest zero-tidal throat that the most negative energy density could hold open, and the idea passes only if that throat is 1 m across or less. Known physics gives about 10¹⁵ m.
 
 A pass carries two cautions. The closest gap measured in the table is 0.1 µm, so ideas that only grow at smaller gaps are untested there. The check also tests only the energy supply: shaping that energy into a throat, quantum energy inequalities and stability are separate unsolved problems. Decca et al. (2007) is not included, because its abstract gives no precision figure.
+
+## The question: proving it either way
+
+`case.py` holds the case for and against travel or signalling to the past, with sources.
+
+| Argument that it is impossible | How firm | What an escape would have to break |
+|---|---|---|
+| No-signalling theorem (Ghirardi, Rimini and Weber 1980) | Theorem within standard quantum mechanics | Linear quantum mechanics, the Born rule, no postselection on the future |
+| Quantum energy inequalities (Ford and Roman 1996) | Theorem for free fields; for wormholes, an order-of-magnitude bound | Free fields, short sampling times, minimal coupling |
+| Averaged null energy condition (Faulkner et al. 2016; Graham and Olum 2007) | Proved in flat spacetime; partly in curved | Flat spacetime, or its achronal form in curved spacetime |
+| Chronology protection (Hawking 1992; Kim and Thorne 1991) | Classical part a theorem; quantum part a conjecture | Semiclassical gravity holding up to the moment a loop forms |
+| Kay–Radzikowski–Wald theorem (1997) | Theorem for quantum fields on curved spacetime | A fixed classical spacetime: silent on quantum gravity |
+| No buildable Gott time machine (Carroll, Farhi and Guth 1992; Deser, Jackiw and 't Hooft 1992) | Theorem in 2+1-dimensional gravity | Point strings in 2+1 dimensions; an open universe of ordinary matter |
+| Kerr interior unreachable (Poisson and Israel 1990; Dafermos and Luk 2017) | Strong evidence in classical general relativity | Classical gravity with realistic perturbations at the inner horizon |
+
+On the other side: Einstein's equations have exact solutions with time loops (Gödel 1949; Morris, Thorne and Yurtsever 1988), and Deutsch (1991) showed quantum mechanics can stay consistent on a loop. One observation is listed: a search for traces of time travellers on the internet found none (Nemiroff and Wilson 2014), weak evidence that says little about physics.
+
+Each past-track journal entry examines one argument in turn. It must state what the argument proves and under which assumptions, name the assumption an escape would need to break, say whether known physics breaks it, aim its idea at that assumption where it can, and give a verdict: **holds**, **has a loophole** (naming it), or **unclear**. The quick checks send back an entry without a verdict; the independent checker treats an unjustified verdict either way as a physics error. The overall answer is never set by a model: it stays *not proven either way* unless an argument is shown to hold with every assumption closed (impossible), or a route survives every argument and an experiment (possible). Most arguments rest on assumptions about quantum gravity, which no one can test yet, which is why the honest answer today is open.
 
 ## Primary direction: one bit to the past
 

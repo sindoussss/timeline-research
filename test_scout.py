@@ -40,7 +40,8 @@ class ScoutTests(unittest.TestCase):
 
     def run_scout(self, lab, novelty):
         with patch("teacher.call_groq", side_effect=fake_groq(novelty)), \
-                patch("papers.search_arxiv", return_value=[{**WORMHOLE, "title": "Live arXiv wormhole paper"}]):
+                patch("papers.search_arxiv", return_value=[{**WORMHOLE, "title": "Live arXiv wormhole paper"}]), \
+                patch("papers.search_openalex", return_value=[]):
             lab._scout_step()
             lab.teacher.after = 0
             lab.teacher.step("now")

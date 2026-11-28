@@ -30,6 +30,27 @@ class KeepAwakeTests(unittest.TestCase):
                     awake.assert_called_with(False)
 
 
+class WorkerErrorTests(unittest.TestCase):
+    def test_an_error_in_one_tick_does_not_stop_the_research_thread(self):
+        with tempfile.TemporaryDirectory() as directory, closing(Lab(Path(directory))) as lab, \
+                patch("lab.set_keep_awake", return_value=True), patch("lab.WORKER_ERROR_PAUSE", 0):
+            ticks = []
+
+            def tick():
+                ticks.append(1)
+                if len(ticks) == 1:
+                    raise KeyError("missing_field")
+                lab.stop.set()        # The second tick ran: the thread survived the error.
+                return False
+
+            with patch.object(lab, "_tick", side_effect=tick):
+                lab._loop()
+            self.assertEqual(len(ticks), 2)
+            self.assertTrue(any("worker hit an error" in event["text"] and "KeyError" in event["text"]
+                                for event in lab.snapshot()["events"]))
+            self.assertIn("missing_field", (Path(directory) / "worker-errors.log").read_text(encoding="utf-8"))
+
+
 class BackoffTests(unittest.TestCase):
     def test_repeatedly_failing_journal_is_skipped_so_the_map_runs(self):
         with tempfile.TemporaryDirectory() as directory, closing(Lab(Path(directory))) as lab:
