@@ -266,6 +266,17 @@ These safeguards protect the lab from its own mistakes. None of them changes the
 
 **Not added: Lean 4.** Formal proof in Lean would verify the algebra of a derivation but not its physics, its physics library does not yet cover relativity or quantum energy inequalities, and models would have to write the proofs. It may be worth revisiting if the lab ever produces a derivation worth formalising.
 
+## Ablation experiment: which checks help?
+
+`ablation.py` replays the writer on contexts sampled from the lab's own journal history and compares four pipelines on the **same** draft: `raw` (no checks), `fix_basic` (check and fix without the check of formulas in the text), `fix_full` (every quick check) and `fix_self` (plus the self-check). Every result is scored by the same automatic checks, and with `--review` the independent checker also judges it. Results, with every prompt and answer, go to `ablation.sqlite3` in the data folder; a run stops and resumes where it left off.
+
+```
+python ablation.py --data-dir <data> --contexts 40 --review --gap 20
+python ablation.py --data-dir <data> --report
+```
+
+The writer is not deterministic, so small samples mislead (in a two-context trial, `fix_full` did worse than `fix_basic`); use 40 or more contexts. The free Groq tier is shared with the lab, so a full run takes hours; pausing the lab during it is faster.
+
 ## Check and fix before saving
 
 `precheck.py` runs quick checks on each draft journal idea before it is saved. It looks only for mechanical mistakes:
