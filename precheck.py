@@ -77,6 +77,56 @@ def repeats(entry, failed):
     return []
 
 
+# Formulas the writer types into its explanations, not only into idea_formula. The checker kept finding wrong units
+# there, for example a Casimir-like density written as hbar/(c*r**4). Only program-style formulas with a physics
+# symbol on the right are read, so a plain number with a unit word ("b = 1e-32 m") is never misread.
+PROSE_FIELDS = ("learned", "open_question", "idea_test", "next_plan")
+_PROSE_FORMULA = re.compile(r"(?<![\w*/.])([A-Za-z]\w{0,5})\s*=\s*(-?[A-Za-z0-9_.*/()+\- ]{3,160}?)(?=\s*(?:[,;:]|\.\s|\.$|$| \[|\s—|\s-\s|\s(?:and|so|which|where|for|with|gives|is|at|when|if)\b))")
+
+
+_SUPERSCRIPT = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻", "0123456789-")
+_PROSE_SYMBOLS = (("ħ", "hbar"), ("ρ", "rho"), ("τ", "tau"), ("π", "pi"), ("ω", "omega"), ("·", "*"), ("×", "*"),
+                  ("−", "-"), ("≲", "="), ("≤", "="), ("≈", "="), ("∼", "="), ("^", "**"), ("√", "sqrt"))
+
+
+def _plain(text):
+    """Maths notation as the writers type it (ħ/(c³τ⁴), |ρ| ≲ ...) in program syntax."""
+    text = re.sub(r"([⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+)", lambda m: "**" + m.group(1).translate(_SUPERSCRIPT), str(text))
+    for old, new in _PROSE_SYMBOLS:
+        text = text.replace(old, new)
+    text = re.sub(r"\|\s*(\w+)\s*\|", r"\1", text)                    # |rho| -> rho
+    # Products written without * ("hbar c") cannot be read safely; such formulas are skipped, never guessed.
+    return re.sub(r"(\w)\s*\*\*\s*\(", r"\1**(", text)
+
+
+def prose_formulas(entry):
+    """Program-style formulas in the entry's text fields: [(field, formula)]."""
+    found, seen = [], set()
+    for field in PROSE_FIELDS:
+        for symbol, expression in _PROSE_FORMULA.findall(_plain(entry.get(field, ""))):
+            expression = expression.strip()
+            if symbol not in experiments.FORMULA_SYMBOLS or not re.search(r"[*/]", expression) \
+                    or not re.search(r"[A-Za-z]", re.sub(r"\b(?:pi|sqrt|exp|log|ln|sin|cos|tanh|atanh)\b|e[-+]?\d", "", expression)):
+                continue
+            formula = f"{symbol} = {expression}"
+            if formula not in seen:
+                seen.add(formula)
+                found.append((field, formula))
+    return found
+
+
+def prose_formula_problems(entry):
+    """Wrong units or a wrong numerical factor in a formula the writer typed into its text."""
+    out = []
+    for field, formula in prose_formulas(entry):
+        data = experiments.run_formula_check(formula).get("data", {})
+        summary = str(data.get("summary", ""))
+        if data.get("verdict") == "wrong factor" or "has units of" in summary:
+            out.append(f"In {field}, the formula {formula} is wrong: {summary[:260]} Correct it, or remove it if you "
+                       "cannot; never state a formula the lab's units check rejects.")
+    return out[:3]
+
+
 def problems(entry, context=None, failed=()):
     """Mechanical mistakes in a draft entry's idea, as short sentences. Empty when there are none.
 
@@ -84,6 +134,7 @@ def problems(entry, context=None, failed=()):
     if research.isnone(entry.get("idea", "")):
         return []
     found = repeats(entry, failed)
+    found += prose_formula_problems(entry)
     tool, value = entry.get("idea_check"), entry.get("idea_value")
     formula = entry.get("idea_formula", "")
     context = context or {}

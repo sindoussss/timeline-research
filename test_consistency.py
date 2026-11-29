@@ -64,6 +64,20 @@ class MismatchTests(unittest.TestCase):
             with self.subTest(idea=idea):
                 self.assertEqual(consistency.mismatches(entry(idea, check, value)), [])
 
+    def test_formulas_written_in_the_text_are_checked(self):
+        wrong = {**entry("A throat.", "wormhole_qei", 1e-33, ),
+                 "learned": "The density needed is rho = -c**2/(8*pi*G*b**2), far beyond Casimir plates."}
+        found = precheck.prose_formula_problems(wrong)
+        self.assertEqual(len(found), 1)
+        self.assertIn("In learned", found[0])
+        self.assertIn("kg m^-3", found[0])                       # The units check says what is wrong.
+        right = {**wrong, "learned": "The QEI bound |ρ| ≲ 3*ħ/(32*π²*c³*τ⁴) holds; the throat is 1e-33 m."}
+        self.assertEqual(precheck.prose_formula_problems(right), [])   # Maths notation is read and passes.
+        unreadable = {**wrong, "learned": "rho = -pi**2 hbar c/(720 a**4) and b = 1e-32 m."}
+        self.assertEqual(precheck.prose_formula_problems(unreadable), [])   # Skipped, never guessed.
+        factor = {**wrong, "learned": "Casimir plates give rho = -pi**2*hbar*c/(240*a**4) at a 1 nm gap."}
+        self.assertIn("wrong size", precheck.prose_formula_problems(factor)[0])
+
     def test_the_quick_checks_send_a_mismatch_back(self):
         found = precheck.problems(entry("A qubit rotated by a full 2π rotation per loop.", "ctc_qubit", 180))
         self.assertTrue(any("2π rotation" in problem for problem in found))

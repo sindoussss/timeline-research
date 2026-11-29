@@ -313,6 +313,8 @@ def _journal_text(context):
         "through a throat of radius idea_value metres that stays open), pctc_bit (Lloyd's postselected time loop with "
         "a rotation of idea_value degrees; a simulation only), " + PAST_LOOP_TOOLS_TEXT + ", or for the future track: " + FUTURE_TOOLS_TEXT + ", or " + NEW_PHYSICS_TEXT + ", or " + NEW_PHYSICS_PAST_TEXT + ", or none. idea_value: that input, else 0. "
         "If previous_idea_check is present, the lab already ran that calculation: use its result for your verdict. "
+        "Write any formula in other fields in the same syntax as idea_formula (* for every product) so its units are "
+        "checked. Copy numbers the lab computed exactly; never contradict them. "
         "idea_formula: the idea as one equation 'SYMBOL = expression', or none. Allowed symbols: c G hbar (constants), "
         "M m (mass), r b L a R (lengths: distance, throat radius, length, plate gap, bubble radius), v (speed), "
         "t tau (time), E (energy), rho (energy density), omega (angular speed), x (pure number); functions sqrt exp "
