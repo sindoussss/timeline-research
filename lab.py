@@ -1814,8 +1814,10 @@ class Lab:
             "calculator": tool, "inputs": result.get("inputs"), "verdict": result.get("verdict"),
             "calculation": result.get("summary"), "k_max": result.get("k_max"), "prediction": result.get("prediction"),
             "sweep": table, "bounds": result.get("experiments"),
-            "checker_review": pick(verdict, ("idea_holds", "idea_is_known", "idea_assessment", "physics_errors", "verdict")),
-            "judge_review": pick(judge_result, ("idea_holds", "idea_is_known", "reason", "closest_work")),
+            # Only the reviewers' verdicts. Their free-text comments are unchecked model text, and a wrong number in
+            # them was copied into the trial dossier as fact; the dossier gets its own independent review instead.
+            "checker_review": pick(verdict, ("idea_holds", "idea_is_known", "verdict")),
+            "judge_review": pick(judge_result, ("idea_holds", "idea_is_known", "closest_work")),
             "prior_work_search": novelty,
             "related_papers": [{key: paper.get(key) for key in ("title", "year", "abstract")} for paper in related[:8]],
             "later_journal_verdicts": later,

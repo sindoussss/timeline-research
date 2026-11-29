@@ -268,7 +268,7 @@ def parse_chapter(raw):
 
 
 REVIEW_CHARS = 9_000        # Chapter text per review call: the free tier refuses one request for the whole draft.
-REVIEW_EVIDENCE_CHARS = 7_000
+REVIEW_EVIDENCE_CHARS = 8_000
 VERDICT_ORDER = ("sound", "minor problems", "serious problems")
 
 
@@ -290,16 +290,20 @@ def review_parts(chapters):
 def review_evidence(evidence):
     """The evidence a referee needs, without the long tables: they are printed by code, not claimed by the writer."""
     sweep = evidence.get("sweep") or {}
-    compact = lambda value: float(f"{value:.4g}") if isinstance(value, float) else value
+    # Six significant digits: with four, the reviewer flagged the writer's exact values as "not in the evidence".
+    compact = lambda value: float(f"{value:.6g}") if isinstance(value, float) else value
     rows = [{key: compact(value) for key, value in row.items()} for row in sweep.get("rows", [])]
-    # Computed numbers first, so they survive the length cut.
+    # Computed numbers first, so they survive the length cut; long free text last.
     short = {"calculated_results": {k: compact(v) for k, v in (evidence.get("calculated_results") or {}).items()},
              "calculator_inputs_used": evidence.get("calculator_inputs_used"),
              "sweep": {"tool": sweep.get("tool"), "input": sweep.get("input"), "rows": rows},
+             "later_journal_verdicts": evidence.get("later_journal_verdicts"),
+             "case_against": [arg.get("name") for arg in evidence.get("case_against", [])],
              **{key: value for key, value in evidence.items()
                 if key not in ("sweep", "related_papers", "case_against", "case_for", "bounds", "calculated_results",
-                               "calculator_inputs_used")},
-             "related_papers": [paper.get("title") for paper in evidence.get("related_papers", [])]}
+                               "calculator_inputs_used", "later_journal_verdicts", "writer_reasoning")},
+             "related_papers": [paper.get("title") for paper in evidence.get("related_papers", [])],
+             "writer_reasoning": evidence.get("writer_reasoning")}
     return json.dumps(short, ensure_ascii=False, default=str)[:REVIEW_EVIDENCE_CHARS]
 
 
