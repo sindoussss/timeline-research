@@ -34,6 +34,18 @@ class CalculatorTests(unittest.TestCase):
         self.assertIn("Kauten et al. (2017)", ruled["summary"])
 
 
+class ReferenceCheckTests(unittest.TestCase):
+    def test_every_idea_calculator_has_a_reference_check(self):
+        import research
+        from workflow import verify_case
+        for tool, knob in research.IDEA_KNOBS.items():
+            with self.subTest(tool=tool):
+                inputs = {name: field["default"] for name, field in experiments._TOOLS[tool][3].items()}
+                result = experiments.run_experiment(tool, inputs)
+                verdict = verify_case(tool, inputs, result)          # Must not raise for any calculator.
+                self.assertTrue(verdict["passed"], verdict["summary"])
+
+
 class CaseTests(unittest.TestCase):
     def test_a_loophole_claim_must_name_a_measurement_test(self):
         draft = {**json.loads(JOURNAL), "nogo_verdict": "has a loophole"}

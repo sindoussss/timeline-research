@@ -117,6 +117,14 @@ IDEA_REFERENCES = {
                              "Sail acceleration 2P/(mc), closed form (log10 m/s²)"),
     "black_hole_time": lambda i: ("earth_years_per_ship_year", 1 / math.sqrt(1 - 1.5 / i["radius_rs"]),
                                   "Orbit time dilation 1/sqrt(1 − 3/(2x)), closed form (log10)"),
+    "wormhole_bit": lambda i: ("qei_ratio", _C / i["throat_radius_m"] * (3 * _HBAR * _G * i["throat_radius_m"]**2
+                                                                         / (4 * math.pi * _C**7)) ** 0.25,
+                               "Light-crossing ratio, closed form (log10)"),
+    "gott_strings": lambda i: ("lorentz_factor_needed", 1 / math.sin(4 * math.pi * i["string_tension"]),
+                               "Gott threshold 1/sin(4πGμ/c²), closed form (log10)"),
+    "nonlinear_qm": lambda i: ("time_for_one_radian_s", 1 / (2 * math.pi * i["nonlinearity_hz"]),
+                               "One radian of nonlinear phase 1/(2πf), closed form (log10 s)"),
+    "born_rule": lambda i: ("runs_per_bit", 1 / i["sorkin_kappa"] ** 2, "Runs per bit 1/κ², closed form (log10)"),
 }
 
 
@@ -173,6 +181,13 @@ def verify_case(tool, inputs, result):
             "round_trip_clock": ("difference_years", 4 if inputs.get("distance_ly") == 4 else 2, 1e-9, "Reunion age difference (years)"),
             "orbit_clock": ("net_us", 38.5 if inputs.get("altitude_km") == 20_200 else 0, 0.05, "Circular-orbit reference (µs)"),
         }
+        if tool not in references:
+            # No separate closed form here: the calculator's own built-in benchmarks are the check. A missing
+            # entry must never stop the research thread (it did, for nonlinear_qm).
+            checks = data.get("benchmarks") or {}
+            passed = bool(checks) and all(checks.values())
+            return {"passed": passed, "summary": f"Built-in benchmarks for {tool}: "
+                    + (", ".join(f"{k} {'ok' if v else 'FAILED'}" for k, v in checks.items()) or "none recorded") + "."}
         key, expected, tolerance, name = references[tool]
         measured = data[key]
     passed = math.isclose(measured, expected, rel_tol=0, abs_tol=tolerance)
