@@ -89,6 +89,18 @@ class HealthReportTests(unittest.TestCase):
             self.assertTrue(any("Paused" in item["text"] for item in report))
             self.assertIn("lab_health", lab.snapshot())
 
+    def test_gpu_warning_counts_real_failures_not_words(self):
+        with tempfile.TemporaryDirectory() as directory, closing(Lab(Path(directory))) as lab:
+            lab.health = dict(QUIET)
+            for _ in range(3):        # Ordinary messages that happen to say "could not" or "failed".
+                lab.event("guard", "The quick checks found 1 mistake(s), but Groq could not fix them.")
+                lab.event("review", "Check and fix: a units check failed and the writer fixed it.")
+            self.assertFalse(any("GPU jobs failed" in item["text"] for item in lab.health_report()))
+            lab.gpu_failure_times = [time.time()] * 3
+            self.assertTrue(any("3 GPU jobs failed" in item["text"] for item in lab.health_report()))
+            lab.gpu_failure_times = [time.time() - 7200] * 3          # Older than an hour: no longer counted.
+            self.assertFalse(any("GPU jobs failed" in item["text"] for item in lab.health_report()))
+
 
 class IdeaVerdictTests(unittest.TestCase):
     def test_verdicts(self):

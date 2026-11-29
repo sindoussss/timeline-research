@@ -363,6 +363,7 @@ class Lab:
         self.keep_awake = False
         # Per-job failure tracking, so one broken GPU job cannot starve the others.
         self.gpu_failures = {"journal": 0, "ledger": 0}
+        self.gpu_failure_times = []   # When GPU jobs really failed; the health box counts the last hour.
         self.gpu_skip_until = {"journal": 0.0, "ledger": 0.0}
         self.cpu_cool_until = float(self._read("cpu_cool_until", 0))
         self.thermal_until = float(self._read("thermal_until", 0))
@@ -1463,6 +1464,7 @@ class Lab:
             self.gpu_failures[kind] = 0
         elif code != 409:
             self.gpu_failures[kind] += 1
+            self.gpu_failure_times.append(time.time())
             if self.gpu_failures[kind] >= GPU_FAILURES_BEFORE_SKIP:
                 self.gpu_failures[kind] = 0
                 self.gpu_skip_until[kind] = time.time() + GPU_SKIP_SECONDS
@@ -1969,10 +1971,10 @@ class Lab:
             last_event = self.db.execute("SELECT at FROM events ORDER BY id DESC LIMIT 1").fetchone()
             last_journal = self.db.execute("SELECT max(at) FROM journal").fetchone()[0]
             last_map = self.db.execute("SELECT max(at) FROM proposals").fetchone()[0]
-            hour_ago = timestamp(now - 3600)
-            gpu_failures = self.db.execute(
-                "SELECT count(*) FROM events WHERE kind IN ('review','guard') AND at>? AND (text LIKE '%invalid%' "
-                "OR text LIKE '%could not%' OR text LIKE '%exceeded%' OR text LIKE '%failed%')", (hour_ago,)).fetchone()[0]
+            # Count real GPU job failures, not events whose text happens to say "could not" or "failed"
+            # (check-and-fix messages said that and set this warning off).
+            self.gpu_failure_times = [at for at in self.gpu_failure_times if at > now - 3600]
+            gpu_failures = len(self.gpu_failure_times)
             paused, cooling = self.paused, bool(self.thermal_until or self.cpu_cool_until)
         if paused:
             report.append({"level": "info", "text": "Paused by you. Nothing runs until you press Resume."})
