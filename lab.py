@@ -25,6 +25,7 @@ import reliability_bench
 import report
 import training
 import learning
+import openrouter
 import research
 import scout
 import teacher
@@ -334,6 +335,15 @@ class Lab:
         self.scout = scout.Scout(self.db, self.lock, self.teacher, self.research)
         self.bench = reliability_bench.Bench(self.db, self.lock)   # Weekly hidden-answer test of the writer.
         self.judge = judge.Judge(self.db, self.lock, self.directory)
+        def read(name, default):
+            with self.lock:
+                return self._read(name, default)
+
+        def write(**settings):
+            with self.lock:
+                self._write(**settings)
+
+        self.openrouter = openrouter.OpenRouter(self.directory, read, write)   # The local Qwen is the fallback.
         self.reports = report.Reports(self.db, self.lock, self.directory)
         self.dossiers = dossier.Dossiers(self.db, self.lock, self.directory)
         self.dossier_after = 0.0  # Chapters are written one at a time, CHAPTER_GAP apart.
@@ -574,7 +584,8 @@ class Lab:
                 return 404, {"ok": False, "message": "This saved check is no longer available."}
             if check["status"] != "pass":
                 return 422, {"ok": False, "message": "Choose a calculation that passed its checks."}
-            if busy := self._claim_gpu():
+            use_cloud = automatic and self.openrouter.available()
+            if not use_cloud and (busy := self._claim_gpu()):
                 return busy
 
         def prepare():
@@ -604,6 +615,21 @@ class Lab:
             prompt = learning.review_prompt(check, focus, lessons, choices, sources)
             return prompt, lambda text, should_stop: learning.run_model(text, should_stop=should_stop), finish
 
+        if use_cloud:
+            prompt, _, finish = prepare()
+            schema = {"type": "object", "required": list(learning.REVIEW_FIELDS), "additionalProperties": False,
+                      "properties": {key: {"type": "string", "maxLength": limit}
+                                     for key, limit in learning.REVIEW_FIELDS.items()}}
+            try:
+                code, result = finish(self.openrouter.call(prompt, schema, max_tokens=900))
+                if code == 200:
+                    return code, {**result, "writer": self.openrouter.model}
+            except openrouter.OpenRouterError as error:
+                self.event("guard", f"OpenRouter review failed: {str(error)[:200]} Using the local Qwen.")
+            # Fall back to Qwen on the GPU.
+            with self.lock:
+                if busy := self._claim_gpu():
+                    return busy
         return self._gpu_job(automatic, prepare)
 
     def _claim_gpu(self):
@@ -911,6 +937,7 @@ class Lab:
                 "reliability": self.bench.summary(),
                 "reports": {"items": self.reports.list(), "pending": self.reports.pending(), "status": self.reports.status},
             "dossiers": {"items": self.dossiers.list(), "pending": self.dossiers.pending(), "status": self.dossiers.status},
+            "openrouter": self.openrouter.summary(),
                 "knowledge": {
                     "journal": self.db.execute("SELECT count(*) FROM journal").fetchone()[0],
                     "scout": self.db.execute("SELECT count(*) FROM scout_ideas").fetchone()[0],
@@ -1402,8 +1429,63 @@ class Lab:
         self._run_idea_check(saved)
         self._note_ladder()
 
+    def _cloud_research_job(self):
+        """The same two jobs on OpenRouter's free model: the backup journal, or one paper to classify.
+        Returns True when it did one. Any failure returns False and the local Qwen takes the job."""
+        journal_ok = self.openrouter.available(journal=True)
+        context = self._journal_context_if_due() if journal_ok and not self._cloud_journal_ready() else None
+        paper = None if context or not self.openrouter.available() else self.research.next_paper()
+        if not context and not paper:
+            return False
+        try:
+            if context:
+                self._cloud_backup_journal(context)
+            else:
+                raw = self.openrouter.call(research.ledger_prompt(paper, self.teacher.ledger_examples()),
+                                           research.LEDGER_SCHEMA, max_tokens=600)
+                row = self.research.save_proposal(timestamp(), paper, research.parse_ledger(raw))
+                self._export_journal()
+                flag = " It claims to avoid its obstacle, so it is marked worth reading." \
+                    if row["stance"] == research.STANCES[0] else ""
+                self.event("review", f"Ledger ({self.openrouter.model}): \"{row['title'][:90]}\" is about "
+                                     f"{row['mechanism']} (obstacle: {row['blocker']}).{flag}")
+        except (openrouter.OpenRouterError, ValueError) as error:
+            self.event("guard", f"OpenRouter job failed: {str(error)[:200]} Using the local Qwen.")
+            return False
+        return True
+
+    def _cloud_backup_journal(self, context):
+        """Write the journal on OpenRouter when Groq is resting, with the same check-and-fix."""
+        model = self.openrouter.model
+        failed = self._failed_ideas()
+
+        def write(prompt):
+            raw = self.openrouter.call(prompt, research.CLOUD_JOURNAL_SCHEMA, max_tokens=4000)
+            return research.parse_journal(research.clip_journal(raw))
+
+        def rewrite(current, found):
+            try:
+                return write(precheck.fix_prompt(context, current, found))
+            except openrouter.OpenRouterError as error:
+                raise RuntimeError(str(error)) from None
+
+        draft = write(research.cloud_journal_prompt(context))
+        entry, note = precheck.check_and_fix(draft, rewrite, context=context, failed=failed)
+        if note and not note["fixed"] and note.get("error") and not note["rounds"]:
+            raise openrouter.OpenRouterError("the draft had mistakes and could not be fixed")
+        context["written_by"] = model
+        if note:
+            context["draft_check"] = note
+        saved = self.research.save_entry(timestamp(), entry, context, self.cycles)
+        self._export_journal()
+        self._announce_fix(note, model)
+        self._announce_journal(saved, model)
+
     def _research_gpu_job(self):
-        """Use a free GPU slot: an hourly journal entry if one is due, otherwise classify one paper."""
+        """Use a free slot: an hourly journal entry if one is due, otherwise classify one paper. OpenRouter
+        first, the local Qwen on the GPU when it is unavailable or has used up its free allowance."""
+        if self.openrouter.available(journal=True) and not self.paused and self._cloud_research_job():
+            return True
         if not learning.model_status()["available"]:
             return False
         context = None
@@ -2052,9 +2134,10 @@ class Lab:
         with self.lock:
             self._write(pending_review=self._pending_reviews()[1:])
         if code == 200:
-            self.event("review", f"Qwen drafted a skeptical review of check #{check_id} in Learning.")
+            writer = result.get("writer", "Qwen")
+            self.event("review", f"{writer} drafted a skeptical review of check #{check_id} in Learning.")
         else:
-            self.event("review", f"Check #{check_id} is archived. Qwen review: {result['message']}")
+            self.event("review", f"Check #{check_id} is archived. Review: {result['message']}")
         return True
 
     def _read_recent_guard(self, text):
