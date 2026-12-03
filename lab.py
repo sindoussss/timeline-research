@@ -1333,7 +1333,8 @@ class Lab:
         if not self._cloud_journal_ready() or not (context := self._journal_context_if_due()):
             return False
         try:
-            raw, _ = self.teacher._call(research.cloud_journal_prompt(context), research.CLOUD_JOURNAL_SCHEMA,
+            raw, _ = self.teacher._call(research.cloud_journal_prompt(context, research.read_guidance(self.directory)),
+                                        research.CLOUD_JOURNAL_SCHEMA,
                                         "journal_entry", max_tokens=4000)
             entry = research.parse_journal(research.clip_journal(raw))
         except (teacher.TeacherError, ValueError) as error:
@@ -1469,7 +1470,7 @@ class Lab:
             except openrouter.OpenRouterError as error:
                 raise RuntimeError(str(error)) from None
 
-        draft = write(research.cloud_journal_prompt(context))
+        draft = write(research.cloud_journal_prompt(context, research.read_guidance(self.directory)))
         entry, note = precheck.check_and_fix(draft, rewrite, context=context, failed=failed)
         if note and not note["fixed"] and note.get("error") and not note["rounds"]:
             raise openrouter.OpenRouterError("the draft had mistakes and could not be fixed")

@@ -7,6 +7,7 @@ the lab actually did. Any idea in it stays labelled unverified.
 
 import json
 import re
+from pathlib import Path
 from collections import Counter
 
 MECHANISMS = (
@@ -359,11 +360,29 @@ CLOUD_JOURNAL_SCHEMA = {**JOURNAL_SCHEMA, "properties": {
     key: {k: v for k, v in spec.items() if k != "maxLength"} for key, spec in JOURNAL_SCHEMA["properties"].items()}}
 
 
-def cloud_journal_prompt(context):
+GUIDANCE_FILE = "writer-guidance.txt"     # Written only by harness_loop.py --adopt, after a tested round.
+GUIDANCE_CHARS = 1500
+
+
+def read_guidance(directory):
+    """The adopted writer guidance, or '' when there is none."""
+    try:
+        return (Path(directory) / GUIDANCE_FILE).read_text(encoding="utf-8").strip()[:GUIDANCE_CHARS]
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def cloud_journal_prompt(context, guidance=""):
     limits = ", ".join(f"{key} {limit}" for key, limit in JOURNAL_LIMITS.items())
-    return (journal_prompt(context, CLOUD_JOURNAL_PROMPT_BYTES) + "\nPropose a specific, testable idea whenever physics allows one, instead of "
-            "'none'. In idea_formula use only the allowed symbol names exactly (no subscripts such as m0 or v_ex, "
-            "no Greek letters such as Δ; write ratios as x). Keep within these character limits: " + limits + ".")
+    guidance = guidance.strip()[:GUIDANCE_CHARS]
+    # The guidance takes its room from the rest of the prompt, so Groq's request-size limit is never exceeded.
+    room = CLOUD_JOURNAL_PROMPT_BYTES - (len(guidance.encode("utf-8")) + 80 if guidance else 0)
+    prompt = (journal_prompt(context, room) + "\nPropose a specific, testable idea whenever physics allows one, instead of "
+              "'none'. In idea_formula use only the allowed symbol names exactly (no subscripts such as m0 or v_ex, "
+              "no Greek letters such as Δ; write ratios as x). Keep within these character limits: " + limits + ".")
+    if guidance:
+        prompt += "\nWriter guidance, learned from the lab's checks of earlier entries:\n" + guidance
+    return prompt
 
 
 def clip_journal(raw):

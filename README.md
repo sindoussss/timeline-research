@@ -279,6 +279,21 @@ python ablation.py --data-dir <data> --report
 
 The writer is not deterministic, so small samples mislead (in a two-context trial, `fix_full` did worse than `fix_basic`); use 40 or more contexts. The free Groq tier is shared with the lab, so a full run takes hours; pausing the lab during it is faster.
 
+## Harness loop: improving the writer's guidance
+
+`harness_loop.py` adapts the propose–probe–compose step of Harness² (Xu et al., [arXiv:2610.14224](https://arxiv.org/abs/2610.14224)). The only thing it may change is a short block of writer guidance appended to the journal prompt; the checks, calculators and code stay fixed. In one round, the current guidance writes raw drafts on older journal situations; a model of a different family from the writer reads the mistakes the checks found and proposes two revised texts (general habits, and physics); both are probed on the same situations; if either did better, a model composes the final text. That text is then tested against the current guidance on the newest situations, which were never shown to the proposer. It passes only if mistakes fall by more than noise (paired bootstrap, 95 % lower bound above zero), entries without an idea or calculation do not become more common (such an entry scores as five mistakes, so saying nothing never helps), and no kind of mistake rises clearly.
+
+Nothing reaches the lab until you adopt a passed round by hand. The guidance goes to `writer-guidance.txt` in the data folder and takes its room from the rest of the prompt, so the request size does not grow. `--rollback` restores the previous version.
+
+```
+python harness_loop.py --data-dir <data> --gap 20            # one round: about 245 Groq calls
+python harness_loop.py --data-dir <data> --report
+python harness_loop.py --data-dir <data> --adopt 1
+python harness_loop.py --data-dir <data> --rollback
+```
+
+The situations are fixed per results file, so try it first with `--probe 3 --heldout 3 --repeats 1 --results dry.sqlite3`.
+
 ## Check and fix before saving
 
 `precheck.py` runs quick checks on each draft journal idea before it is saved. It looks only for mechanical mistakes:
