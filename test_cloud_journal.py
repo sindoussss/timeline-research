@@ -35,7 +35,9 @@ class CloudJournalTests(unittest.TestCase):
             self.assertLessEqual(len(entry["entry"]["learned"]), 320)
             self.assertEqual(entry["idea_result"]["tool"], "wormhole_qei")
             self.assertNotIn("maxLength", json.dumps(call.call_args.args[3]))
-            self.assertFalse(lab._journal_step())  # Not due again for an hour.
+            # The idea check is news, so Groq writes the next entry at once; it does not wait an hour.
+            self.assertTrue(lab._journal_step())
+            self.assertEqual(len(lab.research.entries(10)), 2)
             self.assertFalse(lab._research_gpu_job())
 
     def test_qwen_takes_over_when_groq_fails(self):

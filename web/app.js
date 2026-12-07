@@ -1672,7 +1672,7 @@ function graphNodes() {
     { id: "calc", col: 3, row: 1, kind: "check", title: "Calculators", sub: `${fmt(k.tools)} tools · ${fmt(s.stats?.checks)} checks`, page: "checks" },
     { id: "ladder", col: 4, row: 1, kind: "result", title: "Idea ladder", sub: top ? `best: step ${top.level} of 8` : "no ideas yet", page: "overview" },
     { id: "gemini", col: 5, row: 1, kind: "ai", title: "Gemini judge", sub: s.judge?.enabled ? `${fmt(s.judge.verdicts)} verdicts` : "off (no key)", page: "learning" },
-    { id: "journal", col: 1, row: 2, kind: "ai", title: "Qwen journal", sub: `hourly · ${fmt(k.journal)} entries`, page: "journal" },
+    { id: "journal", col: 1, row: 2, kind: "ai", title: "Journal writer", sub: `Groq, nonstop · ${fmt(k.journal)} entries`, page: "journal" },
     { id: "memory", col: 2, row: 2, kind: "store", title: "Lab memory + lessons", sub: `${fmt(k.memory)} memories · ${fmt(k.lessons)} lessons`, page: "learning" },
     { id: "physicist", col: 4, row: 2, kind: "result", title: "Worth showing a physicist", sub: atFive ? `${atFive} idea${atFive === 1 ? "" : "s"} at step 5` : "none yet", page: "overview" },
   ];

@@ -182,7 +182,9 @@ BLOCKER_TERMS = {
 }
 DRY_RUNS_TO_RETIRE = 10
 MAX_ACTIVE_QUERIES = 30
-JOURNAL_INTERVAL = 60 * 60
+JOURNAL_INTERVAL = 60 * 60     # The local Qwen writes at most one entry an hour, so the GPU gets rest.
+CLOUD_JOURNAL_GAP = 0          # Online writers start the next entry as soon as a new check or paper is in;
+                               # their own rate limits set the pace.
 
 
 def run_model(prompt, should_stop, schema, n_predict, ctx_size=2048):
@@ -790,8 +792,9 @@ class Research:
         ledger = self.proposal_map()
         lines = [
             "# Lab journal", "",
-            "Written about once an hour by a Groq model (gpt-oss-120b), or by the local Qwen3 4B when Groq is "
-            "unavailable, from what the lab actually searched and "
+            "Written by a Groq model (gpt-oss-120b) whenever something new has happened, or, when Groq is "
+            "unavailable, by OpenRouter's free model or about once an hour by the local Qwen3 4B, from what the "
+            "lab actually searched and "
             "calculated. **Ideas are unverified** until a calculation or an experiment checks them. "
             "Nothing here is a discovery.", "",
             "## Map of time-travel proposals", "",

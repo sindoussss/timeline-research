@@ -1299,9 +1299,10 @@ class Lab:
             self._cycle()
             return True
 
-    def _journal_context_if_due(self):
+    def _journal_context_if_due(self, gap=research.JOURNAL_INTERVAL):
+        """The next entry's context once `gap` seconds have passed and something new happened, else None."""
         last = self.research.last_entry()
-        if last and time.time() - datetime.fromisoformat(last["at"]).timestamp() < research.JOURNAL_INTERVAL:
+        if last and time.time() - datetime.fromisoformat(last["at"]).timestamp() < gap:
             return None
         context = self.research.journal_context(last["at"] if last else "", self.cycles)
         if context and (feedback := self.teacher.journal_feedback()):
@@ -1331,8 +1332,9 @@ class Lab:
         return self.teacher.enabled and time.time() >= self.journal_cloud_retry_at
 
     def _journal_step(self):
-        """Write the hourly journal with the Groq model. On failure Qwen takes over for 30 minutes."""
-        if not self._cloud_journal_ready() or not (context := self._journal_context_if_due()):
+        """Write the journal with the Groq model, one entry after another while there is news.
+        On failure OpenRouter, then Qwen, take over for 30 minutes."""
+        if not self._cloud_journal_ready() or not (context := self._journal_context_if_due(research.CLOUD_JOURNAL_GAP)):
             return False
         try:
             raw, _ = self.teacher._call(research.cloud_journal_prompt(context, research.read_guidance(self.directory)),
@@ -1341,7 +1343,8 @@ class Lab:
             entry = research.parse_journal(research.clip_journal(raw))
         except (teacher.TeacherError, ValueError) as error:
             self.journal_cloud_retry_at = time.time() + 30 * 60
-            self.event("guard", f"Groq could not write the journal ({error}) Qwen will write it for now.")
+            self.event("guard", f"Groq could not write the journal ({error}) OpenRouter or Qwen will write it "
+                                "for the next 30 minutes.")
             return True
         def rewrite(current, found):
             try:
@@ -1436,7 +1439,8 @@ class Lab:
         """The same two jobs on OpenRouter's free model: the backup journal, or one paper to classify.
         Returns True when it did one. Any failure returns False and the local Qwen takes the job."""
         journal_ok = self.openrouter.available(journal=True)
-        context = self._journal_context_if_due() if journal_ok and not self._cloud_journal_ready() else None
+        context = (self._journal_context_if_due(research.CLOUD_JOURNAL_GAP)
+                   if journal_ok and not self._cloud_journal_ready() else None)
         paper = None if context or not self.openrouter.available() else self.research.next_paper()
         if not context and not paper:
             return False

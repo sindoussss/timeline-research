@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 
 import openrouter
 import research
-from lab import Lab
+from lab import Lab, timestamp
 from test_research import JOURNAL, QUIET, WORMHOLE, store
 
 KEY = "sk-or-v1-" + "a" * 40
@@ -96,6 +96,16 @@ class FallbackTests(unittest.TestCase):
             with patch.object(lab.openrouter, "_post", return_value=reply):
                 self.assertTrue(lab._cloud_research_job())
             self.assertEqual(lab.research.last_entry()["context"]["written_by"], lab.openrouter.model)
+
+    def test_online_writers_continue_without_the_hourly_wait_but_qwen_keeps_it(self):
+        with tempfile.TemporaryDirectory() as directory, closing(Lab(Path(directory))) as lab:
+            lab.record_cycle({"name": "causality_check", "status": "pass"}, "Interval.", {}, manual=True)
+            lab.research.save_entry(timestamp(), json.loads(JOURNAL), {}, 1)
+            self.assertIsNone(lab._journal_context_if_due(research.CLOUD_JOURNAL_GAP))   # Nothing new yet.
+            time.sleep(1.1)
+            lab.record_cycle({"name": "causality_check", "status": "pass"}, "Interval.", {}, manual=True)
+            self.assertIsNotNone(lab._journal_context_if_due(research.CLOUD_JOURNAL_GAP))
+            self.assertIsNone(lab._journal_context_if_due())                              # Qwen waits an hour.
 
 
 if __name__ == "__main__":
