@@ -11,12 +11,14 @@ import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime, timezone
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import ablation
 import dossier
 import judge
 import ladder
@@ -2042,6 +2044,45 @@ class Lab:
             self.event("review", f"The idea in {position['label']} reached step 5 of 8 (might be new). "
                                  "It is worth showing a physicist; it is not a discovery.")
 
+    def results(self):
+        """The measured results: the ablation (with the plain baseline), the harness rounds, and the hidden-answer
+        benchmark. Results files are opened read-only; nothing here starts an experiment."""
+        out = {"ablation": None, "harness": [], "bench": self.bench.summary(limit=20)["runs"]}
+        for name, read in (("ablation.sqlite3", self._ablation_results), ("harness.sqlite3", self._harness_results)):
+            path = self.directory / name
+            if path.is_file():
+                try:
+                    with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as db:
+                        read(db, out)
+                except sqlite3.Error:
+                    pass                      # A results file that is being created, or from an older version.
+        return out
+
+    @staticmethod
+    def _ablation_results(db, out):
+        report = ablation.report(db)
+        out["ablation"] = report if report["contexts"] else None
+
+    @staticmethod
+    def _harness_results(db, out):
+        for round_id, status, report, at in db.execute("SELECT id, status, report, at FROM rounds ORDER BY id"):
+            report = json.loads(report) if report else {}
+            side = lambda key: {k: (report.get(key) or {}).get(k) for k in ("mean_score", "empty_share", "drafts")}
+            out["harness"].append({
+                "round": round_id, "status": status, "at": at, "reasons": report.get("reasons", []),
+                "situations": report.get("situations"), "mean_drop": report.get("mean_drop"),
+                "lower_95": report.get("lower_95"), "current": side("current"), "candidate": side("candidate"),
+                "guidance": report.get("composed_text")})
+
+    def _papers_waiting(self, now):
+        """Whether any paper waits for the map. Finding out scans the whole library (seconds with 20,000+ papers), and
+        the dashboard asks every few seconds, so the answer is kept for ten minutes."""
+        at, waiting = getattr(self, "_papers_waiting_cache", (0.0, False))
+        if now - at > 600:
+            waiting = self.research.next_paper() is not None
+            self._papers_waiting_cache = (now, waiting)
+        return waiting
+
     def health_report(self):
         """Plain warnings about anything stuck, so problems show up in minutes rather than the next morning."""
         now = time.time()
@@ -2071,7 +2112,7 @@ class Lab:
                                                     "The worker may be stuck."})
         if active and (ago(last_journal) or 0) > 3 * 3600:
             report.append({"level": "warn", "text": f"No journal entry for {int(ago(last_journal) // 3600)} hours."})
-        if active and (ago(last_map) or 0) > 2 * 3600 and self.research.next_paper():
+        if active and (ago(last_map) or 0) > 2 * 3600 and self._papers_waiting(now):
             report.append({"level": "warn", "text": f"Papers are waiting, but nothing was added to the map for "
                                                     f"{int(ago(last_map) // 3600)} hours."})
         if gpu_failures >= 3:
@@ -2327,6 +2368,8 @@ def build_server(lab, port):
             path = url.path
             if path == "/api/state":
                 return self._json(200, lab.snapshot())
+            if path == "/api/results":
+                return self._json(200, lab.results())
             if path == "/api/sources":
                 params = parse_qs(url.query)
                 try:

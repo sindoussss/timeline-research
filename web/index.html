@@ -45,6 +45,8 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3z"></path><path d="M8 8h6M8 12h6"></path></svg>Ideas &amp; journal</button>
       <button class="nav" type="button" data-page="checks">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3"></path><path d="M7.5 15h9"></path></svg>Calculations</button>
+      <button class="nav" type="button" data-page="results">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16"></path><path d="M7 16V9M12 16V5M17 16v-4"></path></svg>Results</button>
       <span class="rail-group">Sources</span>
       <button class="nav" type="button" data-page="papers">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"></path><path d="M14 3v5h5M9 13h7M9 17h5"></path></svg>Papers</button>
@@ -455,6 +457,58 @@
             <p class="empty" id="lesson-empty">Loading saved lessons…</p>
           </section>
         </fieldset>
+      </section>
+
+      <!-- Results -->
+      <section class="page" id="results-page" aria-labelledby="results-heading" hidden>
+        <header class="page-head">
+          <h1 id="results-heading">Results</h1>
+          <p class="lead">What the lab's experiments have measured so far. Every average comes with its 95&nbsp;% interval: the range the true value is likely in, given how few cases were measured.</p>
+        </header>
+        <p class="empty" id="results-status" role="status">Loading results…</p>
+
+        <section class="box" aria-labelledby="ablation-heading">
+          <div class="box-head">
+            <h2 id="ablation-heading">Which parts of the lab reduce the writer's mistakes</h2>
+            <span class="muted small" id="ablation-count"></span>
+          </div>
+          <p class="muted small">The same model writes on the same past situations under each setup. Score: mistakes the checks still find per entry; an entry with no idea or calculation counts as 5, so saying nothing never scores well. Lower is better. The plain prompt is the baseline: the same model and research data, without the lab's rules, lessons or checks.</p>
+          <div class="results-chart" id="ablation-chart" role="img" aria-labelledby="ablation-heading"></div>
+          <details class="results-table" id="ablation-table">
+            <summary>Show the numbers</summary>
+            <div class="table-scroll">
+              <table class="table">
+                <thead><tr><th scope="col">Setup</th><th scope="col">Score (95&nbsp;%)</th><th scope="col">Lower than baseline (95&nbsp;%)</th><th scope="col">Mistakes</th><th scope="col">No idea</th><th scope="col">Clean</th><th scope="col">Extra calls</th></tr></thead>
+                <tbody id="ablation-rows"></tbody>
+              </table>
+            </div>
+          </details>
+          <p class="empty" id="ablation-empty" hidden>No ablation run yet. Start one with <code>python ablation.py --data-dir &lt;data&gt; --contexts 40</code>.</p>
+        </section>
+
+        <section class="box" aria-labelledby="harness-heading">
+          <div class="box-head"><h2 id="harness-heading">Harness loop: changes to the writer's guidance</h2></div>
+          <p class="muted small">Each round proposes new guidance from the mistakes on older situations and tests it against the current guidance on the newest ones. It passes only if the drop in score is larger than noise.</p>
+          <div class="table-scroll">
+            <table class="table">
+              <thead><tr><th scope="col">Round</th><th scope="col">Result</th><th scope="col">Score now → new</th><th scope="col">Drop (lower 95&nbsp;%)</th><th scope="col">Why</th></tr></thead>
+              <tbody id="harness-rows"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="harness-empty" hidden>No harness round finished yet.</p>
+        </section>
+
+        <section class="box" aria-labelledby="bench-heading">
+          <div class="box-head"><h2 id="bench-heading">Hidden-answer benchmark</h2></div>
+          <p class="muted small">Questions with answers the writer never sees, asked with and without the lab's saved memory. A large gap would mean the memory, not the reasoning, carries the score.</p>
+          <div class="table-scroll">
+            <table class="table">
+              <thead><tr><th scope="col">Run</th><th scope="col">With memory</th><th scope="col">Without memory</th><th scope="col">Gap</th></tr></thead>
+              <tbody id="bench-rows"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="bench-empty" hidden>No benchmark run yet.</p>
+        </section>
       </section>
 
       <!-- System -->

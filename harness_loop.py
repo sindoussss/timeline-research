@@ -40,7 +40,7 @@ import precheck
 import research
 
 PROBE, HELDOUT, REPEATS = 15, 25, 2
-EMPTY_SCORE = 5           # An entry that proposes nothing counts as five mistakes, worse than a typical bad draft.
+EMPTY_SCORE = ablation.EMPTY_SCORE   # An entry that proposes nothing counts as five mistakes.
 BOOTSTRAP, SEED = 2000, 20261203
 MAX_EXAMPLES = 12
 KIND_SLACK = 2            # A kind of mistake "rises clearly" when it grows by more than max(2, half its old count).
@@ -151,7 +151,7 @@ class Loop:
                 except ValueError:
                     entry, found = {}, ["The writer returned an unreadable entry."]
                 empty = is_empty(entry, track)
-                score = max(EMPTY_SCORE, len(found)) if empty else len(found)
+                score = max(EMPTY_SCORE, len(found)) if empty else len(found)   # Same rule as ablation.score_of.
                 with self.db:
                     self.db.execute("INSERT INTO drafts(situation_id, version, repeat, entry, problems, empty, score, "
                                     "at) VALUES (?,?,?,?,?,?,?,?)", (situation_id, version, repeat, json.dumps(entry),

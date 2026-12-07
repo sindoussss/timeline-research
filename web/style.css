@@ -388,3 +388,23 @@ body[data-mood="resting"] .lm-cube { animation-play-state: paused; }
 @media (max-width: 420px) {
   .specs { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Results: one dot per setup with its 95 % interval, all on one shared scale. */
+.results-chart { display: flex; flex-direction: column; gap: 4px; }
+.results-row { display: grid; grid-template-columns: minmax(120px, 15rem) 1fr 3.5rem; align-items: center; gap: 12px; min-height: 32px; border-radius: 4px; }
+.results-row:not(.results-axis):hover, .results-row:focus-visible { background: var(--tint); outline: none; }
+.results-label { font-size: 14px; color: var(--ink); }
+.results-label.baseline { color: var(--ink-2); font-style: italic; }
+.results-track { position: relative; height: 20px; border-left: 1px solid var(--rule-strong); }
+.results-whisker { position: absolute; top: 9px; height: 2px; border-radius: 1px; background: var(--ink-2); }
+.results-dot { position: absolute; top: 4px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--paper); }
+.results-value { font-size: 13.5px; text-align: right; color: var(--ink-2); }
+.results-axis { min-height: 22px; }
+.results-axis .results-track { border-left: 0; border-top: 1px solid var(--rule-strong); height: 18px; }
+.results-tick { position: absolute; top: 3px; transform: translateX(-50%); font-size: 12px; color: var(--muted); }
+.results-table summary { cursor: pointer; font-size: 14px; color: var(--accent); }
+#results-page .box + .box { margin-top: 32px; }
+@media (max-width: 560px) {
+  .results-row { grid-template-columns: 1fr 3rem; }
+  .results-row .results-label { grid-column: 1 / -1; }
+}

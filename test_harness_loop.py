@@ -57,6 +57,11 @@ class HarnessLoopTests(unittest.TestCase):
         heldout_prompts = calls.count("harness_draft")
         self.assertEqual(heldout_prompts, 4 * 3 + 6 * 2)          # Probe: 3 versions; held-out: current and composed.
 
+        with closing(Lab(self.data)) as lab:
+            shown = lab.results()["harness"]
+        self.assertEqual([(r["round"], r["status"]) for r in shown], [(result["round"], "passed")])
+        self.assertLess(shown[0]["candidate"]["mean_score"], shown[0]["current"]["mean_score"])
+
         self.assertIn("GUIDE-GOOD", loop.adopt(result["round"]))
         guidance = research.read_guidance(self.data)
         self.assertIn("Writer guidance", research.cloud_journal_prompt({"track_this_hour": "future"}, guidance))

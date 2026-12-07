@@ -6,6 +6,8 @@ script replays the writer on the same situations under different pipelines and s
 For each sampled journal context from the lab's history (the exact data a past entry was written from):
   1. The writer drafts one entry. This draft is shared by every configuration, so they differ only in the checks.
   2. Each configuration processes that draft:
+       plain        the baseline: the same model and data with an ordinary prompt (no rules, lessons or feedback) and
+                    no checks; it writes its own draft, since the lab's prompt is exactly what it leaves out
        raw          the draft as written, no checks
        fix_basic    check and fix (two rounds) without the check of formulas in the text
        fix_full     check and fix with every quick check
@@ -36,9 +38,13 @@ import research
 import selfcheck
 import teacher
 
-CONFIGS = ("raw", "fix_basic", "fix_full", "fix_self")
+CONFIGS = ("plain", "raw", "fix_basic", "fix_full", "fix_self")
 POST_HOC = ("draft_check", "self_check", "written_by")      # Context keys the lab added after the entry was written.
+# What the lab has learned and passes to the writer. The plain baseline gets the same research data without these.
+LEARNED = ("lab_memory", "approved_lessons", "reviewer_feedback", "example_check", "surviving_formulas")
+BOOTSTRAP = 2000
 SEED = 20261129
+SMALL_ANSWER = 2500      # Answer allowance for a retry after Groq says a request is too large.
 
 
 def now():
@@ -59,6 +65,44 @@ def classify(problem):
         if any(key in text for key in keys):
             return label
     return "other"
+
+
+def plain_prompt(context):
+    """The baseline: the same model and the same research data, with an ordinary prompt instead of the lab's.
+
+    No rules, no saved lessons, no reviewer feedback, no worked example, and no check afterwards. The calculator names
+    are given so that the baseline can name a calculation at all; otherwise it could not be scored on the same terms."""
+    from experiments import tool_catalog
+    data = {key: value for key, value in context.items() if key not in LEARNED and key not in POST_HOC}
+    tools = "; ".join(f"{tool['id']} ({tool['name']})" for tool in tool_catalog())
+    text = ("You are a physicist studying whether travel or signalling to the past is possible. Write one entry in a "
+            "research journal as a JSON object with the fields of the schema, based on the data below. Propose one "
+            "specific, testable idea for the track named in track_this_hour. Set idea_check to the calculator that "
+            f"tests it, chosen from: {tools}. Give its main input as idea_value, and the idea's formula and derivation "
+            "in plain maths. Keep the other fields short.\n\nData:\n")
+    room = research.CLOUD_JOURNAL_PROMPT_BYTES - len(text.encode("utf-8"))
+    return text + json.dumps(data, ensure_ascii=False).encode("utf-8")[:room].decode("utf-8", "ignore")
+
+
+def no_idea(entry):
+    return not entry or research.isnone(entry.get("idea", "")) or research.isnone(entry.get("idea_check", ""))
+
+
+EMPTY_SCORE = 5     # An entry with no idea or calculation has nothing to check, so it would score zero mistakes.
+
+
+def score_of(mistakes, entry):
+    """Mistakes left, with an entry that proposes nothing counted as EMPTY_SCORE, so saying nothing never wins."""
+    return max(EMPTY_SCORE, mistakes) if no_idea(entry) else mistakes
+
+
+def interval(values, rounds=BOOTSTRAP, seed=SEED):
+    """95 % bootstrap interval for a mean."""
+    if len(values) < 2:
+        return None
+    rng, n = random.Random(seed), len(values)
+    means = sorted(sum(rng.choice(values) for _ in range(n)) / n for _ in range(rounds))
+    return [round(means[int(0.025 * rounds)], 3), round(means[int(0.975 * rounds) - 1], 3)]
 
 
 @contextmanager
@@ -141,6 +185,11 @@ class Experiment:
             try:
                 return self.teacher._call(prompt, schema, name, max_tokens=max_tokens, model=model)[0]
             except teacher.TeacherError as error:
+                if "HTTP 413" in str(error) and max_tokens > SMALL_ANSWER:
+                    # Groq's free tier counts the answer allowance against a per-request limit; a journal entry is
+                    # far shorter than 4,000 tokens, so ask again with less room for the answer.
+                    max_tokens = SMALL_ANSWER
+                    continue
                 if "resting" not in str(error):
                     raise
                 pause = max(60.0, getattr(error, "retry_after", 300))
@@ -164,6 +213,11 @@ class Experiment:
 
     def run_config(self, config, context, draft, failed):
         """Returns (final entry, note, model calls used)."""
+        if config == "plain":
+            try:
+                return self.write(plain_prompt(context), "ablation_plain"), None, 1
+            except ValueError:
+                return {}, {"error": "unreadable answer"}, 1
         if config == "raw":
             return draft, None, 0
         calls = [0]
@@ -199,6 +253,8 @@ class Experiment:
 
     def score(self, entry, context, failed):
         from lab import idea_verdict
+        if not entry:
+            return ["The writer returned an unreadable entry."], []
         found = precheck.problems(entry, context, failed)
         checks = selfcheck.preview(entry, idea_verdict) if not research.isnone(entry.get("idea", "")) else []
         return found, checks
@@ -249,32 +305,49 @@ class Experiment:
 
     # ------------------------------------------------------------------ results
     def report(self):
-        """Per configuration: contexts scored, mean mistakes left, share with none, extra calls, checker agreement,
-        and the mistakes left by kind. Only contexts scored under every configuration are compared."""
-        complete = [row[0] for row in self.db.execute(
-            "SELECT context_id FROM runs GROUP BY context_id HAVING count(*) = ?", (len(CONFIGS),))]
-        if not complete:
-            return {"contexts": 0, "configs": {}}
-        marks = ",".join("?" * len(complete))
-        out = {"contexts": len(complete), "configs": {}}
-        for config in CONFIGS:
-            rows = self.db.execute(f"SELECT problems, n_problems, calls, review FROM runs WHERE config=? AND "
-                                   f"context_id IN ({marks})", (config, *complete)).fetchall()
-            kinds = {}
-            for problems, _, _, _ in rows:
-                for problem in json.loads(problems):
-                    kinds[classify(problem)] = kinds.get(classify(problem), 0) + 1
-            reviews = [json.loads(r[3]) for r in rows if r[3]]
-            out["configs"][config] = {
-                "mean_mistakes": round(sum(r[1] for r in rows) / len(rows), 3),
-                "clean_share": round(sum(r[1] == 0 for r in rows) / len(rows), 3),
-                "mean_extra_calls": round(sum(r[2] for r in rows) / len(rows), 2),
-                "reviewed": len(reviews),
-                "checker_agreement": round(sum(r["verdict"] == "agree" for r in reviews) / len(reviews), 3)
-                if reviews else None,
-                "mistakes_by_kind": dict(sorted(kinds.items(), key=lambda kv: -kv[1])),
-            }
-        return out
+        return report(self.db)
+
+
+def report(db):
+    """Per configuration: contexts scored, mean mistakes left, the score (an entry with no idea counts as EMPTY_SCORE)
+    with a 95 % interval, share with no idea, share clean, extra calls, checker agreement, mistakes by kind, and how much
+    lower the score is than the plain baseline's. Only contexts scored under every configuration are compared."""
+    complete = [row[0] for row in db.execute(
+        "SELECT context_id FROM runs GROUP BY context_id HAVING count(*) = ?", (len(CONFIGS),))]
+    if not complete:
+        return {"contexts": 0, "configs": {}}
+    marks = ",".join("?" * len(complete))
+    out = {"contexts": len(complete), "configs": {}}
+    per_context = {}
+    for config in CONFIGS:
+        rows = db.execute(f"SELECT problems, n_problems, calls, review, entry, context_id FROM runs "
+                          f"WHERE config=? AND context_id IN ({marks})", (config, *complete)).fetchall()
+        entries = [json.loads(row[4]) for row in rows]
+        kinds = {}
+        for row in rows:
+            for problem in json.loads(row[0]):
+                kinds[classify(problem)] = kinds.get(classify(problem), 0) + 1
+        reviews = [json.loads(row[3]) for row in rows if row[3]]
+        scores = [score_of(row[1], entry) for row, entry in zip(rows, entries)]
+        count = len(rows)
+        out["configs"][config] = {
+            "mean_mistakes": round(sum(row[1] for row in rows) / count, 3),
+            "mean_score": round(sum(scores) / count, 3),
+            "ci95": interval(scores),
+            "no_idea_share": round(sum(map(no_idea, entries)) / count, 3),
+            # Clean means no mistake left and an idea with a calculation; saying nothing is not clean.
+            "clean_share": round(sum(row[1] == 0 and not no_idea(entry) for row, entry in zip(rows, entries)) / count, 3),
+            "mean_extra_calls": round(sum(row[2] for row in rows) / count, 2),
+            "reviewed": len(reviews),
+            "checker_agreement": round(sum(r["verdict"] == "agree" for r in reviews) / len(reviews), 3)
+            if reviews else None,
+            "mistakes_by_kind": dict(sorted(kinds.items(), key=lambda kv: -kv[1])),
+        }
+        per_context[config] = {row[5]: score for row, score in zip(rows, scores)}
+    for config in CONFIGS[1:]:
+        diffs = [per_context["plain"][key] - per_context[config][key] for key in complete]
+        out["configs"][config]["fewer_than_plain"] = {"mean": round(sum(diffs) / len(diffs), 3), "ci95": interval(diffs)}
+    return out
 
 
 def main():

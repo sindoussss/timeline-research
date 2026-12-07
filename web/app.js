@@ -23,7 +23,7 @@ const eventLabels = {
   guard: "Safety",
   system: "Worker",
 };
-const pages = ["overview", "journal", "proposals", "knowledge", "papers", "checks", "learning", "system"];
+const pages = ["overview", "journal", "proposals", "knowledge", "papers", "checks", "results", "learning", "system"];
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 const listSnapshots = new Map();
 const plotStates = new Map();
@@ -2062,7 +2062,8 @@ async function readState() {
   try {
     const response = await fetch("/api/state", {
       cache: "no-store",
-      signal: AbortSignal.timeout(7_000),
+      // The lab can be slow to answer while a job holds its database; 7 s showed "disconnected" when it was not.
+      signal: AbortSignal.timeout(20_000),
     });
     if (!response.ok) throw new Error("State request failed");
     const next = await response.json();
@@ -2137,6 +2138,144 @@ function selectPage(key, moveFocus = false, remember = true) {
   window.scrollTo?.({ top: 0 });
   if (key === "papers") renderPapers();
   if (key === "checks") requestVisibleFigure();
+  if (key === "results") loadResults();
+}
+
+// ---------------------------------------------------------------- results
+const setupNames = {
+  plain: "Plain prompt (baseline)",
+  raw: "Lab prompt, no checks",
+  fix_basic: "+ check and fix (basic)",
+  fix_full: "+ check and fix (all checks)",
+  fix_self: "+ self-check",
+};
+const percent = value => hasNumber(value) ? `${Math.round(value * 100)} %` : "—";
+const range = pair => Array.isArray(pair) && pair.length === 2 ? `${numberFormat.format(pair[0])} to ${numberFormat.format(pair[1])}` : "too few cases";
+
+async function loadResults() {
+  const status = element("results-status");
+  status.hidden = false;
+  status.textContent = "Loading results…";
+  try {
+    const response = await fetch("/api/results", { cache: "no-store", signal: AbortSignal.timeout(30_000) });
+    if (!response.ok) throw new Error("Results request failed");
+    const data = await response.json();
+    renderAblation(data.ablation);
+    renderHarness(list(data.harness));
+    renderBench(list(data.bench));
+    status.hidden = true;
+  } catch {
+    status.textContent = "The results could not be loaded. Check that the lab is running, then open this page again.";
+  }
+}
+
+function renderAblation(report) {
+  const chart = element("ablation-chart");
+  const rows = element("ablation-rows");
+  const configs = report && report.configs ? Object.keys(setupNames).filter(key => report.configs[key]) : [];
+  chart.replaceChildren();
+  rows.replaceChildren();
+  element("ablation-empty").hidden = configs.length > 0;
+  chart.hidden = configs.length === 0;
+  element("ablation-table").hidden = configs.length === 0;
+  element("ablation-count").textContent = configs.length
+    ? `${report.contexts} situation${report.contexts === 1 ? "" : "s"}${report.contexts < 40 ? " · too few to trust yet" : ""}`
+    : "";
+  if (!configs.length) return;
+
+  // One scale for every row: from 0 to the largest interval end, rounded up to a whole number.
+  const top = Math.max(1, Math.ceil(Math.max(...configs.map(key => {
+    const item = report.configs[key];
+    return Array.isArray(item.ci95) ? item.ci95[1] : item.mean_score;
+  }))));
+  const at = value => `${Math.min(100, Math.max(0, (value / top) * 100))}%`;
+  for (const key of configs) {
+    const item = report.configs[key];
+    const row = create("div", "results-row");
+    row.tabIndex = 0;
+    const tip = `${setupNames[key]}: score ${numberFormat.format(item.mean_score)} (95 % interval ${range(item.ci95)})`;
+    row.title = tip;
+    row.setAttribute("aria-label", tip);
+    row.append(create("span", key === "plain" ? "results-label baseline" : "results-label", setupNames[key]));
+    const track = create("span", "results-track");
+    if (Array.isArray(item.ci95)) {
+      const whisker = create("span", "results-whisker");
+      whisker.style.left = at(item.ci95[0]);
+      whisker.style.width = `calc(${at(item.ci95[1])} - ${at(item.ci95[0])})`;
+      track.append(whisker);
+    }
+    const dot = create("span", "results-dot");
+    dot.style.left = at(item.mean_score);
+    track.append(dot);
+    row.append(track, create("span", "results-value mono", numberFormat.format(item.mean_score)));
+    chart.append(row);
+
+    const line = create("tr");
+    const cut = item.fewer_than_plain;
+    line.append(
+      create("th", "", setupNames[key]),
+      create("td", "mono", `${numberFormat.format(item.mean_score)} (${range(item.ci95)})`),
+      create("td", "mono", cut ? `${numberFormat.format(cut.mean)} (${range(cut.ci95)})` : "—"),
+      create("td", "mono", numberFormat.format(item.mean_mistakes)),
+      create("td", "mono", percent(item.no_idea_share)),
+      create("td", "mono", percent(item.clean_share)),
+      create("td", "mono", numberFormat.format(item.mean_extra_calls)),
+    );
+    line.firstChild.scope = "row";
+    rows.append(line);
+  }
+  const axis = create("div", "results-row results-axis");
+  axis.setAttribute("aria-hidden", "true");
+  const ticks = create("span", "results-track");
+  for (let value = 0; value <= top; value += top > 6 ? 2 : 1) {
+    const tick = create("span", "results-tick mono", String(value));
+    tick.style.left = at(value);
+    ticks.append(tick);
+  }
+  axis.append(create("span", "results-label"), ticks, create("span", "results-value"));
+  const caption = create("div", "results-row results-axis");
+  caption.setAttribute("aria-hidden", "true");
+  caption.append(create("span", "results-label"), create("span", "muted small", "Score per entry (lower is better); line = 95 % interval"), create("span"));
+  chart.append(axis, caption);
+}
+
+function renderHarness(rounds) {
+  const body = element("harness-rows");
+  body.replaceChildren();
+  const finished = rounds.filter(round => round.status !== "running" && round.status !== "stale");
+  element("harness-empty").hidden = finished.length > 0;
+  const labels = { passed: "Passed", failed: "Did not pass", kept: "Kept current guidance", adopted: "Adopted" };
+  for (const round of finished) {
+    const line = create("tr");
+    const now = round.current && hasNumber(round.current.mean_score) ? numberFormat.format(round.current.mean_score) : "—";
+    const fresh = round.candidate && hasNumber(round.candidate.mean_score) ? numberFormat.format(round.candidate.mean_score) : "—";
+    line.append(
+      create("td", "mono", String(round.round)),
+      create("td", "", labels[round.status] || round.status),
+      create("td", "mono", `${now} → ${fresh}`),
+      create("td", "mono", hasNumber(round.mean_drop) ? `${numberFormat.format(round.mean_drop)} (${numberFormat.format(round.lower_95)})` : "—"),
+      create("td", "small", Array.isArray(round.reasons) && round.reasons.length
+        ? round.reasons.join("; ") : "Mistakes fell by more than noise."),
+    );
+    body.append(line);
+  }
+}
+
+function renderBench(runs) {
+  const body = element("bench-rows");
+  body.replaceChildren();
+  element("bench-empty").hidden = runs.length > 0;
+  for (const run of runs) {
+    const line = create("tr");
+    const when = text(run.at) ? dateFormat.format(new Date(run.at)) : "—";
+    line.append(
+      create("td", "", when),
+      create("td", "mono", hasNumber(run.with_memory) ? percent(run.with_memory) : "—"),
+      create("td", "mono", hasNumber(run.without_memory) ? percent(run.without_memory) : "—"),
+      create("td", "mono", hasNumber(run.memorisation_gap) ? percent(run.memorisation_gap) : "—"),
+    );
+    body.append(line);
+  }
 }
 
 for (const button of document.querySelectorAll("[data-page], [data-go]")) {

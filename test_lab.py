@@ -80,6 +80,11 @@ class DashboardServiceTests(unittest.TestCase):
                 lab.export_memory()
                 with urlopen(url + "/api/state", timeout=3) as response:
                     self.assertEqual(json.load(response)["stats"]["cycles"], 0)
+                with urlopen(url + "/api/results", timeout=3) as response:
+                    results = json.load(response)
+                self.assertIsNone(results["ablation"])              # No experiment has run in a new lab.
+                self.assertEqual(results["harness"], [])
+                self.assertFalse((Path(directory) / "ablation.sqlite3").exists())   # Reading creates nothing.
                 with redirect_stderr(None):
                     with urlopen(url + "/", timeout=3) as response:
                         self.assertIn(b"TimeLine", response.read())
